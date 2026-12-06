@@ -8,14 +8,14 @@ import { useStore } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { useFetch } from "../../lib/useFetch";
 import { useSetting } from "./General";
-import { Row, Section, TabHead, Wide, useSaved } from "./kit";
+import { Row, Section, TabHead, Toggle, Wide, useSaved } from "./kit";
 import { Sites } from "./Sites";
 
 type Mode = State["newThreadMode"];
 // Labels only; the API keeps ask/handsfree/yolo. YOLO stays grey: its risk is in the words, not a colour.
 const MODES: readonly (readonly [Mode, string, string])[] = [
-  ["ask", "Ask first", "Asks before sending, paying, signing in, installing, sharing, deleting or opening a new site."],
-  ["handsfree", "Hands-free", "Asks only for paying, signing in, sending, sharing, deleting and look-alike or non-https sites."],
+  ["ask", "Ask first", "Asks before sending, paying, signing in, installing, sharing or deleting. New sites follow the browsing setting."],
+  ["handsfree", "Hands-free", "Asks only for paying, signing in, sending, sharing, deleting. New sites follow the browsing setting."],
   ["yolo", "YOLO", "Never stops to ask, paying and sending included. Blocked sites, hard blocks and house rules still hold."],
 ];
 
@@ -26,11 +26,22 @@ export function Permissions({ check }: { check: boolean }) {
       <Stop />
       <AskingFirst check={check} />
       <Approvals />
+      <Browsing />
       <Section id="sites" title="Sites" intro="Which sites the crew may open and how much it may do there. A member's own list wins, except Blocked here. Paying always asks.">
         <Wide className="st-flush"><Sites scope="global" /></Wide>
       </Section>
     </>
   );
+}
+
+function Browsing() {
+  const { S } = useStore(), save = useSetting();
+  const [saved, flash] = useSaved();
+  return <Section id="browsing" title="Browsing">
+    <Row label="Open any website" help="Crew members can open new websites and account sites without a site approval. Blocked sites, private-network restrictions and permissions for actions still apply." saved={saved}>
+      <Toggle label="Open any website" on={S.openSites} onChange={(openSites) => save({ openSites }, flash)} />
+    </Row>
+  </Section>;
 }
 
 function Stop() {
