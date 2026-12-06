@@ -161,6 +161,36 @@ CREATE INDEX IF NOT EXISTS jev_labels_bot ON jev_labels(bot_id, ts);
 CREATE INDEX IF NOT EXISTS jev_labels_effect ON jev_labels(json_extract(verdict,'$.effect'), ts)`);
 
 // A row as SQLite returns it; callers name the shape they expect (models.ts).
+// Phone chat keeps receipt IDs and replies across restarts; uncertain sends need review rather than risking duplicate texts.
+db.exec(`CREATE TABLE IF NOT EXISTS sendblue_received (handle TEXT PRIMARY KEY, thread_id TEXT NOT NULL, received_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sendblue_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL, part INTEGER NOT NULL,
+  recipient TEXT NOT NULL, line TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', handle TEXT,
+  error TEXT, retry_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(event_id,part));
+CREATE INDEX IF NOT EXISTS sendblue_outbox_pending ON sendblue_outbox(status,id)`);
+
+// Provider-qualified receipts prevent ID collisions; the route revision prevents old replies crossing a provider change.
+db.exec(`CREATE TABLE IF NOT EXISTS phone_chat_received (provider TEXT NOT NULL, handle TEXT NOT NULL, thread_id TEXT NOT NULL,
+  received_at INTEGER NOT NULL, PRIMARY KEY(provider,handle));
+CREATE TABLE IF NOT EXISTS phone_chat_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, revision TEXT NOT NULL,
+  event_id INTEGER NOT NULL, part INTEGER NOT NULL, recipient TEXT NOT NULL, line TEXT NOT NULL, content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', handle TEXT, error TEXT, retry_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(provider,event_id,part));
+CREATE INDEX IF NOT EXISTS phone_chat_outbox_pending ON phone_chat_outbox(status,id);
+INSERT OR IGNORE INTO phone_chat_received(provider,handle,thread_id,received_at)
+  SELECT 'sendblue',handle,thread_id,received_at FROM sendblue_received WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='phone_chat_adapter_migration');
+INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,status,handle,error,retry_at,created_at,updated_at)
+  SELECT 'sendblue','legacy-sendblue',event_id,part,recipient,line,content,status,handle,error,retry_at,created_at,updated_at FROM sendblue_outbox
+  WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='phone_chat_adapter_migration');
+INSERT OR IGNORE INTO settings(key,value)
+  SELECT replace(key,'sendblue_','phone_chat_'),value FROM settings WHERE key IN ('sendblue_enabled','sendblue_driver','sendblue_line','sendblue_thread')
+  AND NOT EXISTS(SELECT 1 FROM settings WHERE key='phone_chat_adapter_migration');
+INSERT OR IGNORE INTO settings(key,value) SELECT 'phone_chat_revision','legacy-sendblue' WHERE EXISTS(SELECT 1 FROM settings WHERE key='sendblue_driver')
+  AND NOT EXISTS(SELECT 1 FROM settings WHERE key='phone_chat_adapter_migration');
+INSERT OR IGNORE INTO secrets(name,blob,updated_at)
+  SELECT CASE name WHEN 'sendblue_id' THEN 'phone_chat:sendblue:keyId' WHEN 'sendblue_secret' THEN 'phone_chat:sendblue:apiSecret' ELSE 'phone_chat:sendblue:webhook' END,blob,updated_at
+  FROM secrets WHERE name IN ('sendblue_id','sendblue_secret','sendblue_hook') AND NOT EXISTS(SELECT 1 FROM settings WHERE key='phone_chat_adapter_migration');
+INSERT OR IGNORE INTO settings(key,value) VALUES('phone_chat_adapter_migration','1');`);
+
 export type Row = Record<string, any>;
 type Param = SQLInputValue | undefined;
 
@@ -206,3 +236,6 @@ export const pruneLabels = (at = now()) => run("DELETE FROM jev_labels WHERE ts<
 export function audit(actor: string, action: string, data: Record<string, unknown> = {}) {
   run("INSERT INTO audit(ts,actor,action,data) VALUES(?,?,?,?)", now(), actor, action, JSON.stringify(data));
 }
+
+// Preserve the configured transport when the default changes for new installs.
+db.exec(`INSERT OR IGNORE INTO settings(key,value) SELECT 'phone_chat_provider','sendblue' WHERE EXISTS(SELECT 1 FROM settings WHERE key='sendblue_driver')`);

@@ -14,11 +14,13 @@ import { engramRoutes } from "./engram.js";
 import { homeRoutes } from "./home.js";
 import { vaultRoutes } from "./vault.js";
 import { listRoutes } from "./lists.js";
+import { phoneChatRoutes } from "./phoneChat.js";
 
 export const api = new Hono<Env>()
   .use("/api/*", deliver)
   .route("/", sessionRoutes)
   .route("/", systemRoutes)
+  .route("/", phoneChatRoutes)
   .route("/", crewRoutes)
   .route("/", threadRoutes)
   .route("/", pitstopRoutes)
