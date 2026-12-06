@@ -86,7 +86,7 @@ test("only phone thread replies enter the durable outbox and attachments are not
   const fetch0 = globalThis.fetch;
   globalThis.fetch = () => { throw new Error("must not fetch attachment URLs"); };
   try { receive(incoming({ content: "", media_url: "http://127.0.0.1/private" })); } finally { globalThis.fetch = fetch0; }
-  assert.match(D.one("SELECT content FROM phone_chat_outbox ORDER BY id DESC LIMIT 1").content, /supports text/);
+  assert.match(D.one("SELECT content FROM phone_chat_outbox ORDER BY id DESC LIMIT 1").content, /downloadable attachment details/);
 });
 
 test("reply delivery includes the shared line, detects HTTP-success rejections and leaves timeouts uncertain", async () => {

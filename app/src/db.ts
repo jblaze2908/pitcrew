@@ -248,3 +248,21 @@ CREATE TABLE IF NOT EXISTS driver_tasks (id TEXT PRIMARY KEY, title TEXT NOT NUL
 for (const sql of ["ALTER TABLE phone_chat_outbox ADD COLUMN background INTEGER NOT NULL DEFAULT 0", "ALTER TABLE phone_chat_outbox ADD COLUMN reaction_target TEXT"]) {
   try { db.exec(sql); } catch (e: any) { if (!String(e.message).includes("duplicate column")) throw e; }
 }
+
+// Rich phone input is acknowledged before network work; approval bindings freeze the exact reviewed action.
+db.exec(`CREATE TABLE IF NOT EXISTS phone_media_inbox (id INTEGER PRIMARY KEY, provider TEXT NOT NULL, revision TEXT NOT NULL,
+  handle TEXT NOT NULL, thread_id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0, error TEXT, created_at INTEGER NOT NULL,
+  UNIQUE(provider,handle));
+CREATE TABLE IF NOT EXISTS phone_approvals (outbox_id INTEGER PRIMARY KEY, pitstop_id TEXT NOT NULL, fingerprint TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS phone_device_events (id TEXT PRIMARY KEY, revision TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+for (const sql of ["ALTER TABLE phone_chat_outbox ADD COLUMN media_path TEXT", "ALTER TABLE phone_chat_outbox ADD COLUMN media_name TEXT",
+  "ALTER TABLE phone_chat_outbox ADD COLUMN media_type TEXT", "ALTER TABLE phone_chat_outbox ADD COLUMN reply_target TEXT",
+  "ALTER TABLE phone_chat_outbox ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'"]) {
+  try { db.exec(sql); } catch (e: any) { if (!String(e.message).includes("duplicate column")) throw e; }
+}
+// A shared conversation gets a fresh, isolated member, never the driver's Chief or its connected accounts.
+db.exec(`CREATE TABLE IF NOT EXISTS phone_groups (id TEXT PRIMARY KEY, revision TEXT NOT NULL, name TEXT NOT NULL,
+  members TEXT NOT NULL, bot_id TEXT NOT NULL UNIQUE, thread_id TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS phone_group_discoveries (id TEXT PRIMARY KEY, revision TEXT NOT NULL, seen_at INTEGER NOT NULL);`);
+try { db.exec("ALTER TABLE phone_chat_outbox ADD COLUMN space_id TEXT"); } catch (e: any) { if (!String(e.message).includes("duplicate column")) throw e; }

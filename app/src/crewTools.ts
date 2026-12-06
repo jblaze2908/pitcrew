@@ -1,5 +1,6 @@
 // The tools a crew member's brain is offered at thread start: browser and pixel tools from the computer image's manifest
 // (descriptions shortened, since every turn pays for them), then Pitcrew's own. Detail belongs in harness_help (manual.ts).
+import { isPhoneGroupBot, GROUP_TOOLS } from "./runtime/phoneGroups.js";
 import { DEFAULT_IMAGE_MODEL } from "./images.js";
 import { CLAUDE_MODELS, CLAUDE_EFFORTS } from "./providers.js";
 import { HELP_TOPICS } from "./manual.js";
@@ -58,7 +59,7 @@ const BROWSER_FILL_SECRET = { type: "function", name: "browser_fill_secret", des
   inputSchema: { type: "object", properties: { secret: { type: "string", description: "The secret's name, e.g. Northwind Power login" },
     fields: { type: "array", items: { type: "object", properties: { field: { type: "string", enum: ["username", "password", "totp", "card_number", "card_expiry", "card_cvc", "card_name"] }, target: { type: "string", description: "Ref of that box from the latest snapshot" } }, required: ["field", "target"] } },
     submit: { type: "string", description: "Ref of the sign-in or pay button; omit to press Enter (logins only)" } }, required: ["secret", "fields"] } };
-export function dynamicTools(b: Pick<Bot, "kind">, manifest: ToolManifest = { browser: [], computer: [] }, { engram = false, images = false, claude = false } = {}) {
+export function dynamicTools(b: Pick<Bot, "kind"> & Partial<Pick<Bot, "id">>, manifest: ToolManifest = { browser: [], computer: [] }, { engram = false, images = false, claude = false } = {}) {
   const runtime = [
     ...manifest.browser.filter((x) => !HIDDEN.has(x.name)).map(browserTool),
     ...(manifest.browser.some((x) => x.name === "browser_snapshot") ? [BROWSER_READ] : []),
@@ -129,8 +130,10 @@ export function dynamicTools(b: Pick<Bot, "kind">, manifest: ToolManifest = { br
       why: { type: "string", description: "One line on the task's size that justifies the pick, for the driver" } }, required: ["task", "model", "effort", "why"] } });
   if (b.kind === "chief") tools.push(
     { type: "function", name: "manage_tasks", description: "Keep durable driver tasks: list, create or update. Mark done or cancelled, or change the due timestamp to snooze. Read harness_help phone for proactive work.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "create", "update"] }, id: { type: "string" }, title: { type: "string" }, notes: { type: "string" }, status: { type: "string", enum: ["active", "done", "cancelled"] }, due: { type: ["string", "null"], description: "ISO timestamp with timezone, or null to clear" } }, required: ["action"] } },
+    { type: "function", name: "phone_send_file", description: "Send a workspace file (up to 20 MiB) to the verified driver's phone. Works only in phone-related work; never sends to arbitrary recipients.", inputSchema: { type: "object", properties: { path: { type: "string" }, mimeType: { type: "string" } }, required: ["path"] } },
+    { type: "function", name: "phone_reply", description: "Send a native threaded reply to a known incoming phone message. Incoming inline reply references are unavailable from Photon Stable; never guess which message the driver replied to.", inputSchema: { type: "object", properties: { messageId: { type: "string" }, text: { type: "string" } }, required: ["messageId", "text"] } },
     { type: "function", name: "phone_react", description: "Optionally react to a driver message in your phone conversation with one emoji you choose. Use sparingly when it adds meaning; do not acknowledge every message. No emoji whitelist. messageId defaults to the latest driver message. This never approves an action.", inputSchema: { type: "object", properties: { emoji: { type: "string" }, messageId: { type: "string" } }, required: ["emoji"] } },
-    { type: "function", name: "phone_notify", description: "Send a useful update to the driver in their configured phone chat. Only when proactive messages are enabled. Quiet hours, daily cap and deduplication apply. Never sends to anyone else.", inputSchema: { type: "object", properties: { text: { type: "string" }, key: { type: "string", description: "Stable key for this development; reuse it to avoid duplicates" } }, required: ["text", "key"] } }
+    { type: "function", name: "phone_notify", description: "Send a useful update to the driver in their configured phone chat. Only when proactive messages are enabled. Quiet hours, daily cap and deduplication apply. Never sends to anyone else.", inputSchema: { type: "object", properties: { text: { type: "string" }, priority: { type: "string", enum: ["low", "normal", "urgent"], description: "Urgent only for a verified issue needing attention now. Quiet-hours override must be enabled by the driver; daily cap still applies." }, key: { type: "string", description: "Stable key for this development; reuse it to avoid duplicates" } }, required: ["text", "key"] } }
   );
   if (b.kind === "chief") tools.push({ type: "function", name: "ask_crew_member",
     description: "Ask another crew member a question, or give them a task in their job, and wait up to 10 minutes for their answer. They work in their own thread with their own memory, logins, computer, cap and permissions; any pit stop they hit still goes to the driver.",
@@ -160,5 +163,5 @@ export function dynamicTools(b: Pick<Bot, "kind">, manifest: ToolManifest = { br
       weekly_cap_usd: { type: "number" }, schedule: { type: "object", properties: { spec: { type: "string" }, prompt: { type: "string" } } },
       engram_scope: { type: "string", enum: ENGRAM_SCOPES, description: "Where its memories live in Engram: finance for money work, health for health, else personal" } },
       required: ["name", "job", "reason"] } });
-  return tools;
+  return isPhoneGroupBot(b.id) ? tools.filter(t => GROUP_TOOLS.has(t.name)) : tools;
 }

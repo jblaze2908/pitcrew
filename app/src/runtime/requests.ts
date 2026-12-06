@@ -1,4 +1,5 @@
 // Requests from a brain that need an answer: command, file and MCP approvals, and dynamic tool calls.
+import { isPhoneGroupBot } from "./phoneGroups.js";
 import type { Brain } from "../computer.js";
 import { byCodex, items } from "./state.js";
 import { gate } from "./gate.js";
@@ -11,6 +12,7 @@ import { audit } from "../db.js";
 export async function onRequest(c: Brain, method: string, p: Record<string, any>) {
   const threadId = byCodex.get(p.threadId);
   if (!threadId) return method === "item/tool/call" ? { success: false, contentItems: [{ type: "inputText", text: "Unknown thread" }] } : { decision: "decline" };
+  if (isPhoneGroupBot(c.bot.id) && method !== "item/tool/call") return method === "mcpServer/elicitation/request" ? { action: "decline", content: null, _meta: null } : { decision: "decline" };
   switch (method) {
     case "item/commandExecution/requestApproval": {
       const call = { kind: "shell", command: p.command, cwd: p.cwd };

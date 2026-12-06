@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { useFetch } from "../../lib/useFetch";
 import { num, when } from "../../lib/format";
 import { Row, Section, TextSave, Toggle, Wide } from "./kit";
-type Activity = { proactive: boolean; everyHours: number; quietStart: string; quietEnd: string; maxDaily: number; reactions: boolean; typing: boolean;
+type Activity = { proactive: boolean; everyHours: number; quietStart: string; quietEnd: string; maxDaily: number; reactions: boolean; typing: boolean; tapbackApprovals: boolean; voice: boolean; readReceipts: boolean; urgentQuiet: boolean;
   tasks?: { id: string; title: string; notes: string; status: string; due_at: number | null }[] };
 export function PhoneActivity() {
   const f = useFetch(() => api.get<Activity>("/api/phone-chat/activity"), []);
@@ -26,8 +26,20 @@ export function PhoneActivity() {
     <Row label="Daily background update limit" help="Caps background updates, including scheduled reports. Regular chat replies are separate.">
       <TextSave value={String(d.maxDaily)} onSave={value => save({ maxDaily: Number(value) })} />
     </Row>
-    <Row label="Native reactions" help="Let the agent choose whether to react and which emoji to use. Record your reactions to replies as feedback. A reaction never approves an action. Requires a provider with reaction support.">
+    <Row label="Native reactions" help="Let the agent choose whether to react and which emoji to use. Record your reactions to replies as feedback. Ordinary reactions are feedback; approval tapbacks require their separate switch. Requires a provider with reaction support.">
       <Toggle label="Native reactions" on={d.reactions} onChange={reactions => save({ reactions })} />
+    </Row>
+    <Row label="Tapback approvals" help="React 👍 to the exact approval request to approve once, or 👎 to deny. Changed, expired or already decided requests cannot run. Payments and requests needing a form stay in Pitcrew.">
+      <Toggle label="Tapback approvals" on={d.tapbackApprovals} onChange={tapbackApprovals => save({ tapbackApprovals })} />
+    </Row>
+    <Row label="Voice transcription" help="Transcribe voice messages on your server. Recognition can be imperfect; consequential actions still need approval.">
+      <Toggle label="Voice transcription" on={d.voice} onChange={voice => save({ voice })} />
+    </Row>
+    <Row label="Urgent updates during quiet hours" help="Allow updates marked urgent through quiet hours. The daily limit still applies. Your iPhone's Focus settings control whether Messages can interrupt you.">
+      <Toggle label="Urgent updates during quiet hours" on={d.urgentQuiet} onChange={urgentQuiet => save({ urgentQuiet })} />
+    </Row>
+    <Row label="Read acknowledgements" help="Mark incoming Messages as read when the Chief starts working. This is an acknowledgement, not proof that the task succeeded. Photon does not deliver your read receipts as webhook events.">
+      <Toggle label="Read acknowledgements" on={d.readReceipts} onChange={readReceipts => save({ readReceipts })} />
     </Row>
     <Row label="Typing indicators" help="Show when the Chief is working in the phone conversation, if supported by the provider.">
       <Toggle label="Typing indicators" on={d.typing} onChange={typing => save({ typing })} />
