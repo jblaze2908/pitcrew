@@ -1,0 +1,92 @@
+// Phone chat settings and reply storage are transport-neutral. Credentials and webhook secrets are isolated per adapter.
+import { randomBytes } from "node:crypto";
+import { all, one, run, now, uid, getSetting, setSetting, audit } from "../db.js";
+import { getSecret, putSecret, deleteSecret, httpErr } from "../auth.js";
+import { PUBLIC_URL } from "./util.js";
+import { defaultPhoneProvider, phoneAdapter, phoneProviders, type PhoneContext, type PhoneRoute } from "./phoneAdapters/index.js";
+import type { PhoneWebhookConnection } from "./phoneAdapters/types.js";
+import type { PhoneChatConfig } from "../../shared/types.js";
+
+const credentialName = (provider: string, key: string) => `phone_chat:${provider}:${key}`;
+export const phoneChatRoute = (): PhoneRoute => {
+  const provider = getSetting("phone_chat_provider", defaultPhoneProvider) || defaultPhoneProvider;
+  return { provider, enabled: getSetting("phone_chat_enabled") === "1", driver: getSetting("phone_chat_driver", "") || "",
+    line: getSetting("phone_chat_line", phoneAdapter(provider).defaultLine || "") || "", threadId: getSetting("phone_chat_thread", "") || "", revision: getSetting("phone_chat_revision", "") || "" };
+};
+export function phoneContext(route = phoneChatRoute()): PhoneContext {
+  return { route, credentials: Object.fromEntries(phoneAdapter(route.provider).credentialFields.map(({ key }) => [key, getSecret(credentialName(route.provider, key)) || ""])) };
+}
+export function phoneChatConfig(): PhoneChatConfig {
+  const r = phoneChatRoute(), ctx = phoneContext(r);
+  const last = one<{ status: string; error: string | null; updated_at: number }>("SELECT status,error,updated_at FROM phone_chat_outbox WHERE revision=? ORDER BY id DESC LIMIT 1", r.revision);
+  return { ...r, providers: phoneProviders(), credentials: Object.fromEntries(Object.entries(ctx.credentials).map(([k, v]) => [k, !!v])),
+    webhookUrl: `${PUBLIC_URL}/api/phone-chat/webhook/${r.provider}`,
+    pending: one<{ n: number }>("SELECT count(*) n FROM phone_chat_outbox WHERE revision=? AND status='pending'", r.revision)!.n,
+    failed: one<{ n: number }>("SELECT count(*) n FROM phone_chat_outbox WHERE revision=? AND status IN ('failed','uncertain')", r.revision)!.n,
+    last: last ? { status: last.status, error: last.error, at: last.updated_at } : null };
+}
+export function setPhoneChatConfig(p: { provider?: string; enabled?: boolean; driver?: string; line?: string; credentials?: Record<string, string> }) {
+  const cur = phoneChatRoute(), provider = p.provider ?? cur.provider, adapter = phoneAdapter(provider), switched = provider !== cur.provider;
+  // Switching providers retains the Chief's conversation but requires an explicit enable after configuration.
+  const driver = p.driver?.trim() ?? cur.driver, line = p.line?.trim() ?? (switched ? adapter.defaultLine || "" : cur.line);
+  const enabled = p.enabled ?? (switched ? false : cur.enabled);
+  adapter.validateAddresses(driver, line);
+  const fields = adapter.credentialFields.map((f) => f.key);
+  if (Object.keys(p.credentials || {}).some((k) => !fields.includes(k))) throw httpErr(400, "Unknown credential for this phone provider");
+  const credentials = Object.fromEntries(fields.map((key) => [key, p.credentials?.[key]?.trim() ?? getSecret(credentialName(provider, key)) ?? ""]));
+  if (enabled && (!driver || !line || fields.some((key) => !credentials[key]))) throw httpErr(400, "Save the provider credentials, your address and the receiving address first");
+  for (const key of Object.keys(p.credentials || {})) {
+    if (credentials[key]) putSecret(credentialName(provider, key), credentials[key]); else deleteSecret(credentialName(provider, key));
+  }
+  if (switched || driver !== cur.driver || line !== cur.line) {
+    if (driver !== cur.driver) setSetting("phone_chat_thread", "");
+    setSetting("phone_chat_revision", uid("route"));
+    run("UPDATE phone_chat_outbox SET status='cancelled',updated_at=? WHERE status IN ('pending','failed')", now());
+  }
+  setSetting("phone_chat_provider", provider); setSetting("phone_chat_driver", driver); setSetting("phone_chat_line", line); setSetting("phone_chat_enabled", enabled ? "1" : "0");
+  audit("driver", "phone_chat.configured", { provider, enabled });
+  return phoneChatConfig();
+}
+export function phoneWebhookSecret(provider = phoneChatRoute().provider) {
+  phoneAdapter(provider);
+  const name = credentialName(provider, "webhook");
+  return getSecret(name) || (putSecret(name, randomBytes(32).toString("base64url")), getSecret(name)!);
+}
+export const phoneWebhookId = (provider: string) => getSecret(credentialName(provider, "webhookId")) || undefined;
+export function savePhoneWebhook(provider: string, connection: PhoneWebhookConnection) {
+  putSecret(credentialName(provider, "webhook"), connection.secret);
+  putSecret(credentialName(provider, "webhookId"), connection.id);
+}
+export function authenticatePhoneWebhook(provider: string, headers: Headers, rawBody = new Uint8Array()) {
+  const r = phoneChatRoute();
+  if (r.provider !== provider || !r.enabled) return false;
+  const secret = getSecret(credentialName(provider, "webhook"));
+  return !!secret && phoneAdapter(provider).authenticate(headers, secret, rawBody);
+}
+
+export function queuePhoneText(eventId: number, text: string) {
+  const r = phoneChatRoute(), limit = phoneAdapter(r.provider).maxTextLength;
+  const chars = Array.from(text);
+  for (let i = 0; i < chars.length; i += limit) {
+    run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+      r.provider, r.revision, eventId, i / limit, r.driver, r.line, chars.slice(i, i + limit).join(""), now(), now());
+  }
+}
+export function queuePhoneEvent(eventId: number, threadId: string, kind: string, data: { text?: unknown; id?: unknown }) {
+  const r = phoneChatRoute();
+  if (!r.enabled || r.threadId !== threadId) return;
+  let text = "";
+  if (kind === "agent" || kind === "error") text = String(data.text || "").trim();
+  if (kind === "pitstop") {
+    const p = one<{ title: string }>("SELECT title FROM pitstops WHERE id=?", String(data.id || ""));
+    if (p) text = `${p.title}\nReview in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
+  }
+  if (kind === "surface") text = `Open this panel in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
+  if (text) queuePhoneText(eventId, text);
+}
+export function retryPhoneFailed() {
+  const r = phoneChatRoute();
+  run("UPDATE phone_chat_outbox SET status='pending',error=NULL,retry_at=0,updated_at=? WHERE status='failed' AND revision=?", now(), r.revision);
+  return phoneChatConfig();
+}
+export const phoneFailures = () => all<{ id: number; status: string; error: string | null }>("SELECT id,status,error FROM phone_chat_outbox WHERE revision=? AND status IN ('failed','uncertain') ORDER BY id DESC LIMIT 10", phoneChatRoute().revision);

@@ -46,4 +46,6 @@ export const CHANGELOG: { date: string; note: string }[] = [
   { date: "2026-10-11", note: "browser_fill_secret on an https sign-in page with no saved login now asks the driver to add one (a form in the pit stop) and signs in with it once saved. Name it simply (\"Radarr\"); if a login for that site exists under another name, you're told its name instead." },
   { date: "2026-10-11", note: "When the driver explicitly asks for an action that one of your house rules forbids, it now becomes a pit stop for the driver instead of a block. If they approve, go ahead; don't argue the rule." },
   { date: "2026-10-18", note: "Money in surfaces is in the driver's currency (harness_help dashboards names it): write plain numbers with format money and Pitcrew adds the symbol; don't type one yourself." },
+  { date: "2026-12-06", note: "The driver can text the Crew Chief through Sendblue in a persistent phone chat. Replies go back as text; attachments are not opened, and pit stops and panels link to Pitcrew. Keep phone replies brief. Phone chat does not grant new permissions or approve pit stops." },
+  { date: "2026-12-06", note: "Phone chat also supports Photon Stable. The configured transport carries the same persistent Crew Chief conversation and the same approval rules." },
 ];

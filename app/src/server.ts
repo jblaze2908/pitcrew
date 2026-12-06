@@ -15,6 +15,7 @@ import { serveRaw } from "./http/raw.js";
 import { liveView } from "./http/liveview.js";
 import { startEngram } from "./engram.js";
 import { PUBLIC_URL } from "./runtime/util.js";
+import { startPhoneChat } from "./runtime/phoneChat.js";
 
 const PORT = Number(process.env.PORT || 8330);
 // dist/src/server.js → dist/web, the Vite build.
@@ -49,6 +50,7 @@ await reapOrphans(listBots().map((b) => b.id));
 // Only now: reapOrphans restarts the brain container, which kills any brain a resume had already started (exit 137).
 R.resumeCut(cut);
 R.startQueues(); // after resumeCut, so a resumed thread keeps its queue until that run ends
+startPhoneChat();
 await reapCode();
 startCodeSweeper();
 startEngram();

@@ -303,3 +303,10 @@ export interface EngramStatus {
   sent: { memories: number; files: number };
   migration: EngramMigration;
 }
+/** Phone chat settings expose credential presence only; values stay sealed on the server. */
+export interface PhoneChatConfig {
+  provider: string; enabled: boolean; driver: string; line: string; threadId: string; webhookUrl: string;
+  providers: { id: string; label: string; credentialFields: { key: string; label: string }[]; lineHelp?: string }[];
+  credentials: Record<string, boolean>;
+  pending: number; failed: number; last: { status: string; error: string | null; at: number } | null;
+}

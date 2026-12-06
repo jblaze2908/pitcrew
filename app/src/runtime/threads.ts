@@ -4,6 +4,7 @@ import { one, all, run, now, json } from "../db.js";
 import { PUBLIC_URL } from "./util.js";
 import { botDir, ensureDirs } from "../computer.js";
 import { bus } from "./bus.js";
+import { queuePhoneEvent } from "./phoneChatStore.js";
 import { folded } from "./state.js";
 import type { ThreadRow } from "../models.js";
 import type { ThreadStatus, EventKind } from "../../shared/types.js";
@@ -17,6 +18,7 @@ export function addEvent(threadId: string, turnId: string | null | undefined, ki
   if (f && kind !== "pitstop") { if (kind === "agent") f.reply = String((data as { text?: unknown }).text || ""); else if (kind === "tool") f.steps++; return; }
   const r = run("INSERT INTO events(thread_id,turn_id,kind,data,ts) VALUES(?,?,?,?,?)", threadId, turnId ?? null, kind, JSON.stringify(data), now());
   run("UPDATE threads SET updated_at=? WHERE id=?", now(), threadId);
+  queuePhoneEvent(Number(r.lastInsertRowid), threadId, kind, data);
   bus.emit("event", { id: Number(r.lastInsertRowid), threadId, turnId, kind, data, ts: now(), ...live });
 }
 // A thread's status is only its live state (idle | running | needs). How a run ended belongs to the turn.
