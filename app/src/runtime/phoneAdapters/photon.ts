@@ -1,6 +1,6 @@
 // Photon Stable receives signed HTTP events and sends through Spectrum; transport details stay behind the adapter.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { Spectrum } from "@spectrum-ts/core";
+import { Spectrum, typing } from "@spectrum-ts/core";
 import { imessage } from "@spectrum-ts/imessage";
 import { z } from "zod";
 import { httpErr } from "../../auth.js";
@@ -8,7 +8,7 @@ import type { PhoneAdapter, PhoneContext } from "./types.js";
 const phone = /^\+[1-9]\d{7,14}$/;
 const Event = z.object({ event: z.string(), space: z.object({ id: z.string().min(1), platform: z.string(), type: z.string(), phone: z.string() }),
   message: z.object({ id: z.string().min(1).max(500), direction: z.string(), sender: z.object({ id: z.string(), platform: z.string() }),
-    content: z.object({ type: z.string(), text: z.string().max(20000).optional() }) }) });
+    content: z.object({ type: z.string(), text: z.string().max(20000).optional(), emoji: z.string().max(128).optional(), target: z.object({ id: z.string().min(1).max(500) }).optional(), url: z.string().max(4000).optional() }) }) });
 async function request(ctx: PhoneContext, path: string, body?: object): Promise<unknown> {
   const { projectId, projectSecret } = ctx.credentials;
   if (!z.uuid().safeParse(projectId).success || !projectSecret) throw httpErr(400, "Save your Photon Stable project ID and project secret first");
@@ -19,17 +19,28 @@ async function request(ctx: PhoneContext, path: string, body?: object): Promise<
   if (!result.success) throw httpErr(400, "Photon returned an unexpected response");
   return result.data.data;
 }
-async function sendViaSpectrum(ctx: PhoneContext, text: string): Promise<string | undefined> {
-  // Spectrum enables gRPC idempotency keys for its internal transport retries. Keep ambiguous outcomes out of our retry queue.
+async function spectrumSpace(ctx: PhoneContext) {
   const app = await Spectrum({ projectId: ctx.credentials.projectId!, projectSecret: ctx.credentials.projectSecret!, providers: [imessage.config()], telemetry: false,
     options: { logLevel: "error" }, signal: AbortSignal.timeout(20000) });
   try {
     const provider = imessage(app), user = await provider.user(ctx.route.driver);
-    const space = await provider.space.create(user, { phone: ctx.route.line });
-    return (await space.send(text))?.id;
-  } finally { await app.stop(); }
+    return { app, space: await provider.space.create(user, { phone: ctx.route.line }) };
+  } catch (e) { await app.stop(); throw e; }
 }
-export function createPhotonAdapter(sendText = sendViaSpectrum): PhoneAdapter {
+async function sendViaSpectrum(ctx: PhoneContext, text: string): Promise<string | undefined> {
+  // Spectrum's transport retries carry idempotency keys; our runtime never retries ambiguous sends.
+  const { app, space } = await spectrumSpace(ctx);
+  try { return (await space.send(text))?.id; } finally { await app.stop(); }
+}
+async function reactViaSpectrum(ctx: PhoneContext, target: string, emoji: string) {
+  const { app, space } = await spectrumSpace(ctx);
+  try { const message = await space.getMessage(target); return message ? (await message.react(emoji))?.id : undefined; } finally { await app.stop(); }
+}
+async function typingViaSpectrum(ctx: PhoneContext, state: "start" | "stop") {
+  const { app, space } = await spectrumSpace(ctx);
+  try { await space.send(typing(state)); } finally { await app.stop(); }
+}
+export function createPhotonAdapter(sendText = sendViaSpectrum, controls = { react: reactViaSpectrum, typing: typingViaSpectrum }): PhoneAdapter {
   return {
     id: "photon", label: "Photon Stable", credentialFields: [{ key: "projectId", label: "Project ID" }, { key: "projectSecret", label: "Project secret" }],
     defaultLine: "shared", lineHelp: 'Use "shared" for a shared line. Text the assigned number shown in Photon. For a dedicated line, enter its number with country code.', maxTextLength: 4000,
@@ -48,6 +59,8 @@ export function createPhotonAdapter(sendText = sendViaSpectrum): PhoneAdapter {
       if (!parsed.success) throw httpErr(400, "Invalid Photon message");
       const { space, message: m } = parsed.data;
       if (space.platform.toLowerCase() !== "imessage" || m.sender.platform.toLowerCase() !== "imessage" || space.type !== "dm" || m.direction !== "inbound") return null;
+      if (m.content.type === "reaction") return m.content.emoji && m.content.target ? { kind: "reaction", id: m.id, sender: m.sender.id, recipient: space.phone, target: m.content.target.id, emoji: m.content.emoji } : null;
+      if (m.content.type === "richlink" && m.content.url) return { kind: "message", id: m.id, sender: m.sender.id, recipient: space.phone, text: m.content.url, attachment: false };
       if (m.content.type !== "text" && m.content.type !== "attachment") return null;
       return { kind: "message", id: m.id, sender: m.sender.id, recipient: space.phone, text: m.content.text?.trim() || "", attachment: m.content.type === "attachment" };
     },
@@ -71,6 +84,11 @@ export function createPhotonAdapter(sendText = sendViaSpectrum): PhoneAdapter {
         webhookUrl: webhook.url, schemaVersion: "normalized-events.v1", eventTypes: ["message.received"] }));
       if (!hook.success) throw httpErr(400, "Photon did not return a webhook signing secret; remove the new webhook in Photon before reconnecting");
       return { id: hook.data.id, secret: hook.data.signingSecret };
+    },
+    typing: controls.typing,
+    async react(ctx, target, emoji) {
+      try { const handle = await controls.react(ctx, target, emoji); return handle ? { status: "accepted", handle } : { status: "uncertain", error: "Photon could not confirm the reaction" }; }
+      catch { return { status: "uncertain", error: "Photon could not confirm the reaction" }; }
     },
     async send(ctx, text) {
       try {

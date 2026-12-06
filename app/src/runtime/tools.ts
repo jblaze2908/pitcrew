@@ -1,5 +1,7 @@
 // Pitcrew's own dynamic tools: surfaces, shared screenshots, memory, schedules, finding threads, hiring, and the
 // Chief's delegation and plans. Browser and pixel tools go on to runtimeTool.
+import { z } from "zod";
+import { manageDriverTask, notifyPhone, phoneActivityConfig } from "./phoneActivity.js";
 import { one, run, now, uid, audit, driverName } from "../db.js";
 import { freeHue, getBot, listBots, normaliseSpec } from "../crew.js";
 import { saveSurface } from "./replies.js";
@@ -117,6 +119,18 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
       run("UPDATE memory SET forgotten_at=? WHERE id=? AND bot_id=?", now(), id, b.id);
       c.mems.get(p.threadId)?.delete(id);
       return say("Forgotten.");
+    }
+    case "manage_tasks": {
+      if (b.kind !== "chief") return say("Only the Crew Chief manages driver tasks.", false);
+      const task = z.object({ action: z.enum(["list", "create", "update"]), id: z.string().max(100).optional(), title: z.string().max(300).optional(), notes: z.string().max(3000).optional(), status: z.enum(["active", "done", "cancelled"]).optional(), due: z.string().datetime({ offset: true }).nullable().optional() }).safeParse(a);
+      if (!task.success) return say("Invalid task; use an ISO due timestamp with timezone.", false);
+      try { return say(JSON.stringify(manageDriverTask(task.data))); } catch (e: any) { return say(e.message, false); }
+    }
+    case "phone_notify": {
+      if (b.kind !== "chief" || !phoneActivityConfig().proactive) return say("Proactive phone messages are not enabled.", false);
+      const notice = z.object({ text: z.string().trim().min(1).max(4000), key: z.string().min(1).max(200) }).safeParse(a);
+      if (!notice.success) return say("Pass a short text and a stable notification key.", false);
+      return say(notifyPhone(`chief:${notice.data.key}`, notice.data.text) ? "Queued for the driver's phone." : "Not queued: already reported, daily cap reached or phone chat unavailable.");
     }
     case "schedule_task": {
       try {

@@ -6,6 +6,7 @@ export interface PhoneWebhook { url: string; secret: string; id?: string }
 export interface PhoneWebhookConnection { secret: string; id: string }
 export type PhoneEvent =
   | { kind: "message"; id: string; sender: string; recipient: string; text: string; attachment: boolean }
+  | { kind: "reaction"; id: string; sender: string; recipient: string; target: string; emoji: string }
   | { kind: "delivery"; id: string; status: "delivered" | "failed" };
 export type PhoneSendResult =
   | { status: "accepted"; handle: string }
@@ -25,5 +26,7 @@ export interface PhoneAdapter {
   parseWebhook(body: unknown): PhoneEvent | null;
   test(context: PhoneContext): Promise<void>;
   connect(context: PhoneContext, webhook: PhoneWebhook): Promise<void | PhoneWebhookConnection>;
+  react?(context: PhoneContext, target: string, emoji: string): Promise<PhoneSendResult>;
+  typing?(context: PhoneContext, state: "start" | "stop"): Promise<void>;
   send(context: PhoneContext, text: string): Promise<PhoneSendResult>;
 }

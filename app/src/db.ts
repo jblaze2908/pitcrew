@@ -239,3 +239,12 @@ export function audit(actor: string, action: string, data: Record<string, unknow
 
 // Preserve the configured transport when the default changes for new installs.
 db.exec(`INSERT OR IGNORE INTO settings(key,value) SELECT 'phone_chat_provider','sendblue' WHERE EXISTS(SELECT 1 FROM settings WHERE key='sendblue_driver')`);
+
+// Phone background work keeps its original driver binding; notices dedupe across retries and restarts.
+db.exec(`CREATE TABLE IF NOT EXISTS phone_schedule_routes (schedule_id TEXT PRIMARY KEY, driver TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS phone_notices (key TEXT PRIMARY KEY, driver TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS driver_tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active', due_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);`);
+for (const sql of ["ALTER TABLE phone_chat_outbox ADD COLUMN background INTEGER NOT NULL DEFAULT 0", "ALTER TABLE phone_chat_outbox ADD COLUMN reaction_target TEXT"]) {
+  try { db.exec(sql); } catch (e: any) { if (!String(e.message).includes("duplicate column")) throw e; }
+}
