@@ -51,6 +51,7 @@ export function state(): State {
   const stats = new Map(all<CardStats & { id: string }>(`${STATS} WHERE b.archived=0`, R.weekStart()).map((s) => [s.id, s]));
   return {
     driverName: driverName("Driver"), paused: getSetting("paused") === "1", defaultProvider: getSetting("default_provider", "openrouter") as ProviderId, plainVoice: getSetting("plain_voice") === "1", newThreadMode: newThreadAutonomy(), openSites: getSetting("open_sites") === "1",
+    contextContinuity: getSetting("context_continuity", "1") === "1", contextMessageThreshold: Number(getSetting("context_message_threshold", "20")),
     bots: listBots().map((b) => botCard(b, pending, 12, stats.get(b.id))), pitstops: pending, providers: P.providerStatus(), plans: plansOn(),
     today: one<{ usd: number; runs: number }>("SELECT COALESCE(SUM(cost_usd),0) usd, COUNT(*) runs FROM turns WHERE started_at>=?", dayStart)!,
     week: one<{ usd: number; runs: number }>("SELECT COALESCE(SUM(cost_usd),0) usd, COUNT(*) runs FROM turns WHERE started_at>=?", R.weekStart())!,

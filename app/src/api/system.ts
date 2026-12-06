@@ -22,6 +22,8 @@ const Settings = z.object({
   plans: given((v) => (v ? "1" : "0")),
   newThreadMode: pick(AUTONOMY, null),
   openSites: z.boolean().optional(),
+  contextContinuity: z.boolean().optional(),
+  contextMessageThreshold: z.number().int().min(10).max(100).optional(),
   currency: given((v) => currencyCode(v) ?? ""),
 });
 const Key = z.object({ key: raw });
@@ -64,6 +66,8 @@ export const systemRoutes = new Hono<Env>()
     if (b.plans !== undefined) setSetting("plans", b.plans);
     if (b.newThreadMode) setSetting("new_thread_mode", b.newThreadMode);
     if (b.openSites !== undefined) setSetting("open_sites", b.openSites ? "1" : "0");
+    if (b.contextContinuity !== undefined) setSetting("context_continuity", b.contextContinuity ? "1" : "0");
+    if (b.contextMessageThreshold !== undefined) setSetting("context_message_threshold", b.contextMessageThreshold);
     if (b.currency) setSetting("currency", b.currency);
     audit("driver", "settings.updated", { fields: Object.keys(sent) });
     return c.json(state());

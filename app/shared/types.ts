@@ -74,6 +74,7 @@ export interface State {
   /** The mode threads the driver starts open in (server: runtime/autonomy.ts). */
   newThreadMode: "ask" | "handsfree" | "yolo";
   openSites: boolean;
+  contextContinuity: boolean; contextMessageThreshold: number;
   bots: BotCard[]; pitstops: PitStop[]; providers: Record<ProviderId, ProviderStatus>;
   today: { usd: number; runs: number }; week: { usd: number; runs: number }; weekCap: number; computersUp: number;
   engram: { linked: boolean; url: string };

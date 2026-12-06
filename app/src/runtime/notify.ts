@@ -15,6 +15,7 @@ import { scanScripts } from "./scripts.js";
 import { engramUntrusted, taint } from "./taint.js";
 import { saveImage, paletteFor, recordImage, imageAt } from "../images.js";
 import { startPainting, endPainting } from "./painting.js";
+import { forgetContinuity } from "./continuity.js";
 
 // A Codex thread item (commandExecution, mcpToolCall, fileChange, …) as the app-server sends it.
 type Item = Record<string, any>;
@@ -94,7 +95,7 @@ export function onNotify(c: Brain, method: string, p: Record<string, any>) {
       else if (it.type === "fileChange") addEvent(threadId, a?.turnId, "tool", { type: it.type, title: toolTitle(it), status: it.status });
       else if (it.type === "webSearch") addEvent(threadId, a?.turnId, "tool", { type: it.type, title: toolTitle(it), status: "completed" });
       else if (it.type === "imageGeneration") codexImage(c.bot.id, threadId, a?.turnId, it, a?.editOf);
-      else if (it.type === "contextCompaction") addEvent(threadId, a?.turnId, "system", { text: "Thread compacted." });
+      else if (it.type === "contextCompaction") { forgetContinuity(p.threadId); addEvent(threadId, a?.turnId, "system", { text: "Thread compacted." }); }
       break;
     }
     case "thread/tokenUsage/updated": {
@@ -109,7 +110,7 @@ export function onNotify(c: Brain, method: string, p: Record<string, any>) {
     // A script's nested commands complete through the rollout scan, not item/completed: drop whatever is left running.
     case "turn/completed": for (const [k, lc] of liveCommands) if (lc.threadId === threadId) liveCommands.delete(k); scanScripts(threadId, a?.turnId, c.bot.id, p.threadId); if (a) finishTurn(threadId, p.turn.status, p.turn.status === "failed" ? (p.turn.error?.message || "The run failed") : null); break;
     case "error": if (!p.willRetry) addEvent(threadId, a?.turnId, "error", { text: short(p.error?.message || "Model error", 500) }); break;
-    case "thread/compacted": addEvent(threadId, null, "system", { text: "Thread compacted." }); break;
+    case "thread/compacted": forgetContinuity(p.threadId); addEvent(threadId, null, "system", { text: "Thread compacted." }); break;
   }
 }
 

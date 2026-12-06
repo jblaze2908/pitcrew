@@ -34,6 +34,7 @@ import { generateImage, paletteFor, DEFAULT_IMAGE_MODEL, recordImage, imageAt } 
 import { startPainting, endPainting } from "./painting.js";
 import { weekSpend } from "./spend.js";
 import { setDoneCriteria } from "./donecheck.js";
+import { conversationWork, updateWork, saveCheckpoint, searchHistory } from "./continuity.js";
 
 const ist = (t: number | null) => (t ? localStamp(t) : "—");
 
@@ -51,6 +52,23 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
   const b = getBot(c.bot.id)!, a = p.arguments || {};
   if (isPhoneGroupBot(b.id) && !GROUP_TOOLS.has(p.tool)) return say("This tool is unavailable to a shared group assistant.", false);
   switch (p.tool) {
+    case "conversation_work": {
+      if (a.status !== undefined) {
+        if (active.get(threadId)?.fork) return say("Background retros cannot change conversation work.", false);
+        return say(JSON.stringify(updateWork(threadId, a)));
+      }
+      const page = z.object({ before: z.number().int().positive().optional(), includeClosed: z.boolean().optional() }).safeParse(a);
+      if (!page.success) return say("Invalid conversation work page", false);
+      return say(JSON.stringify(conversationWork(threadId, page.data.before, page.data.includeClosed)));
+    }
+    case "save_context_checkpoint":
+      if (active.get(threadId)?.fork) return say("Background retros cannot replace conversation checkpoints.", false);
+      return say(JSON.stringify(saveCheckpoint(threadId, a)));
+    case "search_history": {
+      const p = z.object({ query: z.string().trim().min(1).max(300), threadId: z.string().max(100).optional(), before: z.number().int().positive().optional() }).safeParse(a);
+      if (!p.success) return say("Invalid history search", false);
+      return say(JSON.stringify(searchHistory(b.id, p.data.threadId || threadId, p.data.query, p.data.before)));
+    }
     // Threads started before inline surfaces still have this tool; new ones write <Surface> in the reply (replies.ts).
     case "render_surface": {
       const { id: given, ...spec } = a;
