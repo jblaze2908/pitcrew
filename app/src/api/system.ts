@@ -21,6 +21,7 @@ const Settings = z.object({
   plainVoice: given((v) => (v ? "1" : "0")),
   plans: given((v) => (v ? "1" : "0")),
   newThreadMode: pick(AUTONOMY, null),
+  openSites: z.boolean().optional(),
   currency: given((v) => currencyCode(v) ?? ""),
 });
 const Key = z.object({ key: raw });
@@ -53,13 +54,16 @@ export const systemRoutes = new Hono<Env>()
     return RESPONSE_ALREADY_SENT;
   })
   .patch("/api/settings", signedIn, async (c) => {
-    const sent = await readJson(c), b = Settings.parse(sent);
+    const sent = await readJson(c), parsed = Settings.safeParse(sent);
+    if (!parsed.success) throw httpErr(400, "Invalid settings");
+    const b = parsed.data;
     if (b.currency === "") throw httpErr(400, "Currency must be a three-letter ISO code, like USD or EUR");
     if (b.driverName !== undefined) setSetting("driver_name", b.driverName);
     if (b.defaultProvider) setSetting("default_provider", b.defaultProvider);
     if (b.plainVoice !== undefined) setSetting("plain_voice", b.plainVoice);
     if (b.plans !== undefined) setSetting("plans", b.plans);
     if (b.newThreadMode) setSetting("new_thread_mode", b.newThreadMode);
+    if (b.openSites !== undefined) setSetting("open_sites", b.openSites ? "1" : "0");
     if (b.currency) setSetting("currency", b.currency);
     audit("driver", "settings.updated", { fields: Object.keys(sent) });
     return c.json(state());

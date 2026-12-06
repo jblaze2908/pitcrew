@@ -54,7 +54,7 @@ export function Sites({ scope, intro }: { scope: string; intro?: string }) {
         <button className="pc-pill s" disabled={!domain.trim()} onClick={add}>Add</button>
       </div>
       <div className="st-legend">{SITE_LEVELS.map(([k, l, d]) => <div key={k}><b>{l}</b><span>{d}</span></div>)}</div>
-      {!data.sites.length && <p className="st-empty">No sites yet. A site the crew hasn't been allowed to open asks you first.</p>}
+      {!data.sites.length && <p className="st-empty">No sites yet. New websites follow your crew-wide browsing setting.</p>}
       {q && !shown.length && data.sites.length > 0 && <p className="st-empty">{`No site matches “${q}”. Press Add to add it.`}</p>}
       {group("Added by you", mine)}
       {group("Blocked", blocked)}

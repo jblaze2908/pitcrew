@@ -540,3 +540,46 @@ test("private hosts: only named LAN/CGNAT addresses, and the PAC lets exactly th
   assert.equal(D.pacWith("data:text/plain,x", ["radarr.example.com"]), "data:text/plain,x");
   assert.equal(D.pacWith(url, []), url);
 });
+
+test("open any website skips new-site and account-site prompts without widening action or network permissions", async () => {
+  const { setSetting } = await import("../app/dist/src/db.js");
+  const account = D.SENSITIVE[0], url = "https://unseen-browsing.example/";
+  assert.equal(D.siteVerdict(b, "t_open_sites", url, { navigating: true }).action, "ask");
+  assert.equal(D.siteVerdict(b, "t_open_sites", `https://${account}/`, { navigating: true }).action, "ask");
+  setSetting("open_sites", "1");
+  try {
+    for (const target of [url, `https://${account}/`, "http://another-unseen.example/"]) {
+      const v = D.siteVerdict(b, "t_open_sites", target, { navigating: true });
+      assert.equal(v.action, "go", target); assert.equal(v.policy.browse, b.policy.browse);
+      assert.equal(v.policy.send, b.policy.send); assert.equal(v.policy.signin, b.policy.signin); assert.equal(v.policy.pay, "ask");
+    }
+    assert.equal((await R.siteStep(b, "t_open_sites", browser("browser_navigate", { url }))).policy.browse, "allow");
+    D.setSite("global", "blocked-browsing.example", "blocked");
+    assert.equal(D.siteVerdict(b, "t_open_sites", "https://blocked-browsing.example/", { navigating: true }).action, "refuse");
+    D.setSite(b.id, "member-blocked-browsing.example", "blocked");
+    assert.equal(D.siteVerdict(b, "t_open_sites", "https://member-blocked-browsing.example/", { navigating: true }).action, "refuse");
+    for (const target of ["http://169.254.169.254/", "http://192.168.1.1/", "file:///etc/passwd"]) assert.equal(D.siteVerdict(b, "t_open_sites", target, { navigating: true }).action, "refuse");
+    const checkout = D.siteVerdict(b, "t_open_sites", "https://unseen-browsing.example/checkout/payment", { navigating: true });
+    assert.equal(checkout.policy.pay, "ask"); assert.equal(checkout.policy.send, "ask");
+    const insecure = D.siteVerdict(b, "t_open_sites", "http://unseen-browsing.example/", { typing: true });
+    assert.equal(insecure.policy.draft, "ask"); assert.equal(insecure.policy.signin, "ask");
+    D.setSite(b.id, "reading-browsing.example", "read");
+    assert.equal(D.siteVerdict({ ...b, policy: { ...b.policy, send: "allow" } }, "t_open_sites", "https://reading-browsing.example/").policy.send, "ask");
+  } finally { setSetting("open_sites", "0"); }
+  assert.equal(D.siteVerdict(b, "t_open_sites", url, { navigating: true }).action, "ask");
+  assert.equal(D.siteVerdict(b, "t_open_sites", `https://${account}/`, { navigating: true }).action, "ask");
+});
+
+test("the driver can change open-site browsing in Settings and see the persisted choice in state", async () => {
+  const A = await import("../app/dist/src/auth.js"), { api } = await import("../app/dist/src/api/index.js");
+  const headers = { cookie: `pc_s=${A.newSession()}`, "x-pitcrew": "1", "content-type": "application/json" };
+  const patch = (body, h = headers) => api.fetch(new Request("https://pitcrew.example/api/settings", { method: "PATCH", headers: h, body: JSON.stringify(body) }), { outgoing: { headersSent: false } });
+  try {
+    assert.equal((await patch({ openSites: true }, { "content-type": "application/json", "x-pitcrew": "1" })).status, 401);
+    const enabled = await patch({ openSites: true }); assert.equal(enabled.status, 200); assert.equal((await enabled.json()).openSites, true);
+    assert.equal(D.siteVerdict(b, "t_api_browsing", "https://settings-browsing.example/", { navigating: true }).action, "go");
+    assert.equal((await patch({ openSites: "false" })).status, 400);
+    const disabled = await patch({ openSites: false }); assert.equal(disabled.status, 200); assert.equal((await disabled.json()).openSites, false);
+    assert.equal(D.siteVerdict(b, "t_api_browsing", "https://settings-browsing.example/", { navigating: true }).action, "ask");
+  } finally { (await import("../app/dist/src/db.js")).setSetting("open_sites", "0"); }
+});

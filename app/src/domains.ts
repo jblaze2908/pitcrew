@@ -102,14 +102,15 @@ export function siteVerdict(b: Pick<Bot, "id" | "name" | "policy">, threadId: st
   const sf = siteFor(b.id, s.host, threadId);
   if (sf.mode === "blocked") return { action: "refuse", site: s, why: `${sf.entry!.domain} is blocked${sf.entry!.scope === "global" ? " for the whole crew" : ` for ${b.name}`}` };
   const checkout = pageCheckout || checkoutWhy({ url, title, lines });
-  // A sensitive site asks once per thread even where the member is allowed it; only this thread's own "allow once" lets it through.
+  const openSites = getSetting("open_sites") === "1";
+  // With site approvals enabled, an account site asks once per thread even where the member is allowed it.
   const sens = sensitiveSite(s.host);
-  if (sens && !(threadId && once.get(threadId)?.has(sf.domain))) {
+  if (!openSites && sens && !(threadId && once.get(threadId)?.has(sf.domain))) {
     s.homograph = homograph(s.host);
     return { action: "ask", site: s, checkout, sensitive: sens, title: `${b.name} wants to open ${s.host}, an account site that asks in every thread (${s.https ? "https" : "NOT https"})`,
       warn: !!s.homograph, detail: { site: sf.domain, host: s.host, url: s.url.slice(0, 500), https: s.https, sensitive: true, homograph: s.homograph } };
   }
-  if (sf.mode === "unknown") {
+  if (!openSites && sf.mode === "unknown") {
     const ref = [...knownDomains(b.id), ...allowedDomains(b.id)];
     s.lookalike = lookalike(s.host, ref); s.homograph = homograph(s.host);
     const like = s.lookalike?.brand || s.homograph?.brand, why = [s.homograph?.why, s.lookalike?.why].filter(Boolean).join("; ");

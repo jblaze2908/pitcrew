@@ -48,4 +48,5 @@ export const CHANGELOG: { date: string; note: string }[] = [
   { date: "2026-10-18", note: "Money in surfaces is in the driver's currency (harness_help dashboards names it): write plain numbers with format money and Pitcrew adds the symbol; don't type one yourself." },
   { date: "2026-12-06", note: "The driver can text the Crew Chief through Sendblue in a persistent phone chat. Replies go back as text; attachments are not opened, and pit stops and panels link to Pitcrew. Keep phone replies brief. Phone chat does not grant new permissions or approve pit stops." },
   { date: "2026-12-06", note: "Phone chat also supports Photon Stable. The configured transport carries the same persistent Crew Chief conversation and the same approval rules." },
+  { date: "2026-12-06", note: "When Settings → Permissions → Open any website is enabled, new websites and account sites open without a site pit stop. Site blocks, private-network restrictions and action permissions still apply." },
 ];
