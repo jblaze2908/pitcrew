@@ -7,8 +7,10 @@ import { httpErr } from "../../auth.js";
 import type { PhoneAdapter, PhoneContext, PhoneAttachment } from "./types.js";
 const phone = /^\+[1-9]\d{7,14}$/;
 const File = z.object({ id: z.string().min(1).max(500), name: z.string().max(300), mimeType: z.string().max(200), size: z.number().nonnegative().optional() });
+// Spectrum serializes iPhone voice memos separately from ordinary file attachments, with an optional name.
+const Voice = File.extend({ name: z.string().max(300).default("voice.m4a"), mimeType: z.string().max(200).regex(/^audio\//i) });
 const Contact = z.object({ name: z.object({ formatted: z.string().max(300).optional(), first: z.string().max(150).optional(), last: z.string().max(150).optional() }).optional(), phones: z.array(z.object({ value: z.string().max(100), type: z.string().max(100).optional() })).max(30).optional() });
-const Album = z.array(z.object({ content: File.extend({ type: z.literal("attachment") }) })).max(10);
+const Album = z.array(z.object({ content: z.discriminatedUnion("type", [File.extend({ type: z.literal("attachment") }), Voice.extend({ type: z.literal("voice") })]) })).max(10);
 const Event = z.object({ event: z.string(), space: z.object({ id: z.string().min(1), platform: z.string(), type: z.string(), phone: z.string() }),
   message: z.object({ id: z.string().min(1).max(500), direction: z.string(), sender: z.object({ id: z.string(), platform: z.string() }),
     content: z.object({ type: z.string(), text: z.string().max(20000).optional(), emoji: z.string().max(128).optional(), target: z.object({ id: z.string().min(1).max(500) }).optional(), url: z.string().max(4000).optional(), id: z.string().max(500).optional(), name: z.unknown().optional(), mimeType: z.string().max(200).optional(), size: z.number().nonnegative().optional(), phones: z.unknown().optional(), items: z.unknown().optional() }) }) });
@@ -100,10 +102,11 @@ export function createPhotonAdapter(sendText = sendViaSpectrum, controls = { rea
         const album = Album.safeParse(m.content.items); if (!album.success) throw httpErr(400, "Invalid attachment album");
         return { kind: "message", id: m.id, sender: m.sender.id, recipient: space.phone, text: "", attachment: true, files: album.data.map(i => i.content) };
       }
-      const file = m.content.type === "attachment" && m.content.id ? File.safeParse(m.content) : null;
+      const isAttachment = m.content.type === "attachment" || m.content.type === "voice";
+      const file = isAttachment && m.content.id ? (m.content.type === "voice" ? Voice : File).safeParse(m.content) : null;
       if (file && !file.success) throw httpErr(400, "Invalid attachment metadata");
-      if (m.content.type !== "text" && m.content.type !== "attachment") return null;
-      return { kind: "message", id: m.id, sender: m.sender.id, recipient: space.phone, text: m.content.text?.trim() || "", attachment: m.content.type === "attachment", ...(file?.success ? { files: [file.data] } : {}) };
+      if (m.content.type !== "text" && !isAttachment) return null;
+      return { kind: "message", id: m.id, sender: m.sender.id, recipient: space.phone, text: m.content.text?.trim() || "", attachment: isAttachment, ...(file?.success ? { files: [file.data] } : {}) };
     },
     async test(ctx) {
       const users = z.object({ users: z.array(z.object({ phoneNumber: z.string(), assignedPhoneNumber: z.string(), type: z.string() })) }).safeParse(await request(ctx, `users/?search=${encodeURIComponent(ctx.route.driver)}`));
