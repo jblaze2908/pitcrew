@@ -16,6 +16,7 @@ import { siteStep, noteRefusal } from "./sitegate.js";
 import { waitLease } from "./lease.js";
 import { pitStop } from "./pitstops.js";
 import { hostOf } from "./util.js";
+import { isPhoneGroupBot } from "./phoneGroups.js";
 import { OUTBOUND, tainted } from "./taint.js";
 import { autonomyOf, waived } from "./autonomy.js";
 
@@ -25,6 +26,7 @@ export interface PitInfo { kind: string; title: string; detail: Record<string, u
 // Returns true to run the call.
 export async function gate(c: Brain, threadId: string, call: Call, pit: PitInfo) {
   const b = getBot(c.bot.id)!;
+  if (isPhoneGroupBot(b.id)) return false;
   if (call.kind === "mcp" && ["browser", "computer"].includes(call.server!) && !(await waitLease(b.id, threadId, call))) return false;
   const auto = autonomyOf(threadId);
   const site = await siteStep(b, threadId, call, auto);

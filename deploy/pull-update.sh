@@ -37,7 +37,7 @@ git fetch --prune origin "$BRANCH"
 target_commit="$(git rev-parse "origin/$BRANCH")"
 short="${target_commit:0:8}"
 
-running() { docker ps --format '{{.Names}}' | grep -qx pitcrew-app && docker ps --format '{{.Names}}' | grep -qx pitcrew-brain; }
+running() { docker ps --format '{{.Names}}' | grep -qx pitcrew-app && docker ps --format '{{.Names}}' | grep -qx pitcrew-brain && { ! grep -q '^PITCREW_SPEECH_TAG=' "$RELEASE" 2>/dev/null || docker ps --format '{{.Names}}' | grep -qx pitcrew-speech; }; }
 if [[ "$deployed_commit" == "$target_commit" ]] && running; then exit 0; fi
 # Don't rebuild a commit that already failed; a new push clears it.
 if [[ "$(cat "$STATE_DIR/failed-commit" 2>/dev/null || true)" == "$target_commit" ]]; then exit 0; fi
@@ -64,7 +64,15 @@ if [[ -z "$deployed_commit" || -z "$prev_code" ]] || ! docker image inspect "pit
   code_tag="$short"
 fi
 
+prev_speech="$(sed -n 's/^PITCREW_SPEECH_TAG=//p' "$RELEASE" 2>/dev/null || true)"
+speech_tag="$prev_speech"
+if [[ -z "$deployed_commit" || -z "$prev_speech" ]] || ! docker image inspect "pitcrew-speech:$prev_speech" >/dev/null 2>&1 \
+   || ! git diff --quiet "$deployed_commit" "$target_commit" -- integrations/local-speech/; then
+  speech_tag="$short"
+fi
+
 # Build everything before touching the running stack, so a broken build never takes the app down.
+if [[ "$speech_tag" == "$short" ]]; then docker build -q -t "pitcrew-speech:$short" integrations/local-speech >/dev/null || reject "speech image build failed"; fi
 if [[ "$computer_tag" == "$short" ]]; then docker build -q -t "pitcrew-computer:$short" computer >/dev/null || reject "computer image build failed"; fi
 if [[ "$code_tag" == "$short" ]]; then docker build -q -t "pitcrew-px0:$short" px0 >/dev/null || reject "code view image build failed"; fi
 docker build -q --build-arg COMPUTER_IMAGE="pitcrew-computer:$computer_tag" -t "pitcrew-brain:$short" harness >/dev/null || reject "brain image build failed"
@@ -78,12 +86,12 @@ if running; then
 fi
 
 next="$STATE_DIR/next.env"
-printf 'PITCREW_TAG=%s\nPITCREW_COMPUTER_TAG=%s\nPITCREW_CODE_TAG=%s\n' "$short" "$computer_tag" "$code_tag" >"$next"
-healthy() { for _ in {1..30}; do curl --fail --silent -m 5 "$HEALTH_URL" >/dev/null && return 0; sleep 3; done; return 1; }
+printf 'PITCREW_TAG=%s\nPITCREW_COMPUTER_TAG=%s\nPITCREW_CODE_TAG=%s\nPITCREW_SPEECH_TAG=%s\n' "$short" "$computer_tag" "$code_tag" "$speech_tag" >"$next"
+healthy() { for _ in {1..30}; do curl --fail --silent -m 5 "$HEALTH_URL" >/dev/null && [[ "$(docker inspect --format '{{.State.Health.Status}}' pitcrew-speech 2>/dev/null)" == "healthy" ]] && return 0; sleep 3; done; return 1; }
 rollback() {
   echo "Rolling back to $(cat "$RELEASE" 2>/dev/null | tr '\n' ' ')" >&2
-  if [[ -f "$RELEASE" ]]; then compose "$RELEASE" up --detach --remove-orphans || true; fi
   git checkout --detach "${deployed_commit:-$target_commit}" || true
+  if [[ -f "$RELEASE" ]]; then compose "$RELEASE" up --detach --remove-orphans || true; fi
 }
 if ! compose "$next" up --detach --remove-orphans || ! healthy; then rollback; reject "rollout or health check failed"; fi
 
@@ -91,7 +99,7 @@ mv "$next" "$RELEASE"
 git branch --force deployed "$target_commit"
 rm -f "$STATE_DIR/failed-commit"
 # Keep the last three releases' images for rollback.
-for repo in pitcrew-app pitcrew-brain pitcrew-computer pitcrew-px0; do
+for repo in pitcrew-app pitcrew-brain pitcrew-computer pitcrew-px0 pitcrew-speech; do
   keep="$(grep -h "TAG=" "$RELEASE" | cut -d= -f2 | sort -u | tr '\n' '|')"
   docker image ls "$repo" --format '{{.Tag}} {{.CreatedAt}}' | sort -k2 -r | awk '{print $1}' | tail -n +4 | grep -Ev "^(${keep%|})$" | xargs -r -I{} docker image rm "$repo:{}" >/dev/null 2>&1 || true
 done

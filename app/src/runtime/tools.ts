@@ -1,6 +1,8 @@
 // Pitcrew's own dynamic tools: surfaces, shared screenshots, memory, schedules, finding threads, hiring, and the
 // Chief's delegation and plans. Browser and pixel tools go on to runtimeTool.
+import { isPhoneGroupBot, GROUP_TOOLS } from "./phoneGroups.js";
 import { z } from "zod";
+import { queuePhoneFile, queuePhoneReply } from "./phoneRich.js";
 import { choosePhoneReaction } from "./phoneChatStore.js";
 import { manageDriverTask, notifyPhone, phoneActivityConfig } from "./phoneActivity.js";
 import { one, run, now, uid, audit, driverName } from "../db.js";
@@ -47,6 +49,7 @@ export function notGlobal(text: string) {
 }
 export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Promise<ToolResult> {
   const b = getBot(c.bot.id)!, a = p.arguments || {};
+  if (isPhoneGroupBot(b.id) && !GROUP_TOOLS.has(p.tool)) return say("This tool is unavailable to a shared group assistant.", false);
   switch (p.tool) {
     // Threads started before inline surfaces still have this tool; new ones write <Surface> in the reply (replies.ts).
     case "render_surface": {
@@ -127,6 +130,16 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
       if (!task.success) return say("Invalid task; use an ISO due timestamp with timezone.", false);
       try { return say(JSON.stringify(manageDriverTask(task.data))); } catch (e: any) { return say(e.message, false); }
     }
+    case "phone_send_file": {
+      const file = z.object({ path: z.string().min(1).max(1000), mimeType: z.string().regex(/^[\w.+-]+\/[\w.+-]+$/).max(200).optional() }).safeParse(a);
+      if (!file.success) return say("Pass a workspace file path and optional MIME type.", false);
+      try { return say(JSON.stringify(queuePhoneFile(threadId, file.data.path, file.data.mimeType))); } catch (e: any) { return say(e.message, false); }
+    }
+    case "phone_reply": {
+      const reply = z.object({ messageId: z.string().min(1).max(500), text: z.string().trim().min(1).max(4000) }).safeParse(a);
+      if (!reply.success) return say("Pass messageId and text.", false);
+      try { return say(JSON.stringify(queuePhoneReply(threadId, reply.data.messageId, reply.data.text))); } catch (e: any) { return say(e.message, false); }
+    }
     case "phone_react": {
       if (b.kind !== "chief") return say("Only the Crew Chief can react in the phone conversation.", false);
       const reaction = z.object({ emoji: z.string().min(1).max(128), messageId: z.string().min(1).max(500).optional() }).safeParse(a);
@@ -135,9 +148,9 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
     }
     case "phone_notify": {
       if (b.kind !== "chief" || !phoneActivityConfig().proactive) return say("Proactive phone messages are not enabled.", false);
-      const notice = z.object({ text: z.string().trim().min(1).max(4000), key: z.string().min(1).max(200) }).safeParse(a);
+      const notice = z.object({ text: z.string().trim().min(1).max(4000), key: z.string().min(1).max(200), priority: z.enum(["low", "normal", "urgent"]).optional() }).safeParse(a);
       if (!notice.success) return say("Pass a short text and a stable notification key.", false);
-      return say(notifyPhone(`chief:${notice.data.key}`, notice.data.text) ? "Queued for the driver's phone." : "Not queued: already reported, daily cap reached or phone chat unavailable.");
+      return say(notifyPhone(`chief:${notice.data.key}`, notice.data.text, { priority: notice.data.priority }) ? "Queued for the driver's phone." : "Not queued: already reported, daily cap reached or phone chat unavailable.");
     }
     case "schedule_task": {
       try {

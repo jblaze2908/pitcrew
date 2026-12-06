@@ -8,6 +8,7 @@ import { useStore } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { useFetch } from "../../lib/useFetch";
 import { Menu, Row, SecretRow, Section, TabHead, TextSave, Wide, useSaved } from "./kit";
+import { PhoneExtras } from "./PhoneExtras";
 import { PhoneActivity } from "./PhoneActivity";
 import { PhoneChat } from "./PhoneChat";
 
@@ -18,6 +19,7 @@ export function Connections() {
       <Memory />
       <PhoneChat />
       <PhoneActivity />
+      <PhoneExtras />
       <Email />
     </>
   );

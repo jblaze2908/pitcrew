@@ -29,11 +29,12 @@ test("Photon authenticates raw bytes and rejects altered, stale, future and malf
   assert.equal(adapter.authenticate(new Headers(), secret, raw), false);
   assert.equal(adapter.authenticate(headers, "other", raw), false);
 });
-test("Photon normalizes direct texts and attachments and ignores groups, echoes and reactions", () => {
+test("Photon normalizes direct texts and attachments and normalizes group routing and ignores echoes and unsupported reactions", () => {
   assert.equal(adapter.parseWebhook(message()).recipient, "shared");
-  for (const mutate of [(m) => m.space.type = "group", (m) => m.message.direction = "outbound", (m) => m.message.content.type = "reaction", (m) => m.space.platform = "whatsapp"]) {
+  for (const mutate of [(m) => m.message.direction = "outbound", (m) => m.message.content.type = "reaction", (m) => m.space.platform = "whatsapp"]) {
     const m = message(); mutate(m); assert.equal(adapter.parseWebhook(m), null);
   }
+  const group = message(); group.space.type = "group"; assert.equal(adapter.parseWebhook(group).spaceId, "opaque-space");
   const m = message(); m.message.content = { type: "attachment" }; assert.equal(adapter.parseWebhook(m).attachment, true);
   assert.throws(() => adapter.parseWebhook({ event: "messages" }), /Invalid Photon/);
 });

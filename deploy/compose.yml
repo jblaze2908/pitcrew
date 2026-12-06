@@ -16,6 +16,7 @@ services:
       PITCREW_HOST: ${PITCREW_HOST:?set PITCREW_HOST in /etc/pitcrew/pitcrew.env}
       PITCREW_MAIL_DOMAIN: ${PITCREW_MAIL_DOMAIN:-}
       PITCREW_ENGRAM_URL: ${PITCREW_ENGRAM_URL:-}
+      PITCREW_SPEECH_URL: http://speech:8090
       PITCREW_TZ: ${PITCREW_TZ:-UTC}
       TZ: ${PITCREW_TZ:-UTC}
       PITCREW_MAX_COMPUTERS: ${PITCREW_MAX_COMPUTERS:-3}
@@ -50,6 +51,22 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # CPU-only multilingual transcription; no public port, credentials or workspace mount.
+  speech:
+    image: pitcrew-speech:${PITCREW_SPEECH_TAG:-1}
+    container_name: pitcrew-speech
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
 
 networks:
   brainnet: {}

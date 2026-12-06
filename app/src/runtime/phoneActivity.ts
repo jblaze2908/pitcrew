@@ -8,10 +8,10 @@ import { localParts, PUBLIC_URL } from "./util.js";
 export function phoneActivityConfig() {
   return { proactive: getSetting("phone_proactive") === "1", everyHours: Number(getSetting("phone_every_hours", "3")),
     quietStart: getSetting("phone_quiet_start", "22:00")!, quietEnd: getSetting("phone_quiet_end", "08:00")!, maxDaily: Number(getSetting("phone_max_daily", "6")),
-    typing: getSetting("phone_typing") === "1", reactions: getSetting("phone_reactions") === "1" };
+    typing: getSetting("phone_typing") === "1", reactions: getSetting("phone_reactions") === "1", tapbackApprovals: getSetting("phone_tapback_approvals") === "1", readReceipts: getSetting("phone_read_receipts") === "1", voice: getSetting("phone_voice") === "1", urgentQuiet: getSetting("phone_urgent_quiet") === "1" };
 }
 export function setPhoneActivity(p: Partial<ReturnType<typeof phoneActivityConfig>>) {
-  const keys = { proactive: "phone_proactive", everyHours: "phone_every_hours", quietStart: "phone_quiet_start", quietEnd: "phone_quiet_end", maxDaily: "phone_max_daily", reactions: "phone_reactions", typing: "phone_typing" };
+  const keys = { proactive: "phone_proactive", everyHours: "phone_every_hours", quietStart: "phone_quiet_start", quietEnd: "phone_quiet_end", maxDaily: "phone_max_daily", reactions: "phone_reactions", typing: "phone_typing", tapbackApprovals: "phone_tapback_approvals", readReceipts: "phone_read_receipts", voice: "phone_voice", urgentQuiet: "phone_urgent_quiet" };
   for (const k of Object.keys(p) as (keyof typeof keys)[]) if (p[k] !== undefined) setSetting(keys[k], typeof p[k] === "boolean" ? p[k] ? "1" : "0" : String(p[k]));
   audit("driver", "phone_chat.activity", { fields: Object.keys(p) });
 }
@@ -26,7 +26,7 @@ export function bindPhoneSchedule(scheduleId: string, threadId: string) {
   if (!r.enabled || !phoneRelatedThread(threadId)) return;
   run("INSERT OR REPLACE INTO phone_schedule_routes(schedule_id,driver) VALUES(?,?)", scheduleId, r.driver);
 }
-export function notifyPhone(key: string, text: string, { background = true, link = "" } = {}) {
+export function notifyPhone(key: string, text: string, { background = true, link = "", priority = "normal" }: { background?: boolean; link?: string; priority?: "low" | "normal" | "urgent" } = {}) {
   const r = phoneChatRoute(); text = text.trim();
   if (Array.from(text).length > 3500) text = `${Array.from(text).slice(0, 3500).join("")}…`;
   if (!r.enabled || !r.threadId || !text || /^QUIET\b/.test(text)) return false;
@@ -44,6 +44,7 @@ export function notifyPhone(key: string, text: string, { background = true, link
     const content = `${text}${link ? `\n${PUBLIC_URL}/#/t/${link}` : ""}`;
     const e = run("INSERT INTO events(thread_id,kind,data,ts) VALUES(?,'system',?,?)", r.threadId, JSON.stringify({ text: content, phoneNotice: true }), now());
     queuePhoneText(Number(e.lastInsertRowid), content, background);
+    run("UPDATE phone_chat_outbox SET priority=? WHERE event_id=?", priority, Number(e.lastInsertRowid));
     db.exec("RELEASE phone_notice");
     return true;
   } catch (e) { db.exec("ROLLBACK TO phone_notice"); db.exec("RELEASE phone_notice"); throw e; }

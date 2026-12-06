@@ -15,7 +15,7 @@ export function PhoneChat() {
   const d = f.data;
   const provider = d.providers.find((p) => p.id === d.provider)!;
   const save = async (patch: object) => { await api.put("/api/phone-chat", patch); f.reload(); };
-  return <Section id="phone-chat" title="Phone chat" intro={`Text the Crew Chief through ${provider.label}. Only your address can start work. Replies return here; approvals and panels open in Pitcrew. Attachments are not opened yet.`}
+  return <Section id="phone-chat" title="Phone chat" intro={`Text the Crew Chief through ${provider.label}. Only your address can start work. Send text, photos, PDFs, contact cards and voice recordings. Enable tapback approvals and voice transcription below. Panels open in Pitcrew.`}
     action={<BusyButton className="pc-pill o s" onClick={async () => { await api.post("/api/phone-chat/test"); toast("Messaging connection verified"); }}>Test connection</BusyButton>}>
     <Row label="Messaging provider" help="Changing providers keeps your conversation. Configure the new connection, then enable it.">
       <select className="st-in" aria-label="Messaging provider" value={d.provider} onChange={(e) => { void save({ provider: e.target.value }); }}>

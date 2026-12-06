@@ -1,4 +1,9 @@
 // Phone chat settings and reply storage are transport-neutral. Credentials and webhook secrets are isolated per adapter.
+import { notifyPhone } from "./phoneActivity.js";
+import { bindPhoneApproval } from "./phoneRich.js";
+import { redact } from "../jev.js";
+import { phoneMayApprove } from "./push.js";
+import type { PitstopRow } from "../models.js";
 import { randomBytes } from "node:crypto";
 import { all, one, run, now, uid, json, getSetting, setSetting, audit } from "../db.js";
 import { getSecret, putSecret, deleteSecret, httpErr } from "../auth.js";
@@ -112,19 +117,35 @@ export function phoneRelatedThread(threadId: string) {
 export function queuePhoneEvent(eventId: number, threadId: string, kind: string, data: { text?: unknown; id?: unknown; status?: unknown; answer?: unknown; toName?: unknown }) {
   const r = phoneChatRoute();
   if (!r.enabled) return;
-  const background = r.threadId !== threadId;
-  if (background && (!["pitstop", "surface"].includes(kind) || !phoneRelatedThread(threadId))) return;
+  const group = one<{ id: string }>("SELECT id FROM phone_groups WHERE thread_id=? AND revision=? AND enabled=1", threadId, r.revision);
+  if (group) {
+    if (kind === "agent" || kind === "error") { queuePhoneText(eventId, String(data.text || "")); run("UPDATE phone_chat_outbox SET space_id=? WHERE event_id=?", group.id, eventId); }
+    return;
+  }
+  const related = r.threadId !== threadId;
+  const device = !!one("SELECT 1 FROM events e JOIN turns t ON t.id=e.turn_id WHERE e.id=? AND t.trigger='phone_device'", eventId);
+  const background = related || device;
+  if (related && (!["pitstop", "surface"].includes(kind) || !phoneRelatedThread(threadId))) return;
   let text = "";
   if (kind === "agent" || kind === "error") text = String(data.text || "").trim();
   if (kind === "delegation" && ["answered", "failed"].includes(String(data.status)) && !one("SELECT 1 FROM turns WHERE thread_id=? AND status='running'", threadId)) {
     text = `${String(data.toName || "Crew member")} ${data.status === "answered" ? "finished" : "could not finish"}: ${String(data.answer || "Open Pitcrew for details").slice(0, 3500)}`;
   }
   if (kind === "pitstop") {
-    const p = one<{ title: string }>("SELECT title FROM pitstops WHERE id=?", String(data.id || ""));
-    if (p) text = `${p.title}\nReview in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
+    const p = one<PitstopRow>("SELECT * FROM pitstops WHERE id=?", String(data.id || ""));
+    if (p) {
+      const tapback = getSetting("phone_tapback_approvals") === "1" && phoneMayApprove(p);
+      // The exact command is included where available. Secret values and arbitrary detail objects never go to Messages.
+      const detail = json<Record<string, any>>(p.detail, {}), command = p.kind === "command" ? String(redact({ command: detail.command || detail.arguments?.command || "" }).command).slice(0, 1800) : "";
+      text = `${p.title}${command ? `\nCommand: ${command}` : ""}\n${tapback ? "React to THIS message: 👍 approve once, 👎 deny. " : ""}Review in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
+    }
   }
+  if (device && ["agent", "error"].includes(kind)) { if (text && !/^\s*QUIET\b/.test(text)) notifyPhone(`device-reply:${eventId}`, text); return; }
   if (kind === "surface") text = `Open this panel in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
-  if (text) queuePhoneText(eventId, text, background);
+  if (text && !(device && /^\s*QUIET\b/.test(text))) {
+    queuePhoneText(eventId, text, background);
+    if (kind === "pitstop") { const p = one<PitstopRow>("SELECT * FROM pitstops WHERE id=?", String(data.id || "")); if (p) bindPhoneApproval(eventId, p); }
+  }
 }
 export function retryPhoneFailed() {
   const r = phoneChatRoute();
