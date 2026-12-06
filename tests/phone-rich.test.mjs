@@ -100,10 +100,15 @@ test("device and group configuration endpoints require the driver session and ne
  assert.equal((await request("device/token","POST")).status,401);assert.equal((await request("groups","POST",{})).status,401);assert.equal((await request("device")).status,401);const d=await(await request("device","GET",null,true)).json();assert.equal(d.token,undefined);
 });
 
-test("voice recordings use only the configured local speech service and include uncertainty in the queued transcript",async()=>{
+test("Photon native voice webhooks reach local transcription and include uncertainty in the queued transcript",async()=>{
  reset();A.setPhoneActivity({voice:true});const previous=globalThis.fetch,old=process.env.PITCREW_SPEECH_URL;process.env.PITCREW_SPEECH_URL="http://speech:8090";
  download=async()=>Buffer.from("audio bytes");const requests=[];globalThis.fetch=async(url,init)=>{requests.push([url,init.body.byteLength]);return Response.json({text:"Remind me to review the report"});};
- try{P.receivePhoneEvent("rich",{kind:"message",id:"voice-input",sender:driver,recipient:"shared",text:"",attachment:true,files:[{id:"voice",name:"voice.m4a",mimeType:"audio/mp4"}]});await Media.processPhoneMedia();assert.deepEqual(requests,[["http://speech:8090/transcribe",11]]);assert.match(D.one("SELECT text FROM queued").text,/Remind me to review/);assert.match(D.one("SELECT text FROM queued").text,/recognition errors/);}finally{globalThis.fetch=previous;if(old===undefined)delete process.env.PITCREW_SPEECH_URL;else process.env.PITCREW_SPEECH_URL=old;}
+ try{const event=photonAdapter.parseWebhook({event:"messages",space:{id:"dm",platform:"imessage",type:"dm",phone:"shared"},message:{id:"voice-input",direction:"inbound",sender:{id:driver,platform:"imessage"},content:{type:"voice",id:"voice",mimeType:"audio/x-caf",duration:4,size:11}}});assert.equal(event.files[0].name,"voice.m4a");P.receivePhoneEvent("rich",event);await Media.processPhoneMedia();assert.deepEqual(requests,[["http://speech:8090/transcribe",11]]);assert.match(D.one("SELECT text FROM queued").text,/Remind me to review/);assert.match(D.one("SELECT text FROM queued").text,/recognition errors/);}finally{globalThis.fetch=previous;if(old===undefined)delete process.env.PITCREW_SPEECH_URL;else process.env.PITCREW_SPEECH_URL=old;}
+});
+test("Photon voice albums preserve metadata and undownloadable voice messages retain the attachment fallback",()=>{
+ const body={event:"messages",space:{id:"dm",platform:"imessage",type:"dm",phone:"shared"},message:{id:"voice-album",direction:"inbound",sender:{id:driver,platform:"imessage"},content:{type:"group",items:[{content:{type:"voice",id:"voice-file",name:"recording.caf",mimeType:"audio/x-caf",size:20}}]}}};
+ assert.equal(photonAdapter.parseWebhook(body).files[0].name,"recording.caf");body.message.content={type:"voice",mimeType:"audio/mp4"};const event=photonAdapter.parseWebhook(body);assert.equal(event.attachment,true);assert.equal(event.files,undefined);
+ body.message.content={type:"voice",id:"invalid",mimeType:"text/html"};assert.throws(()=>photonAdapter.parseWebhook(body),/Invalid attachment metadata/);
 });
 test("read acknowledgements require both opt-in and an active turn and never mean approval",async()=>{
  reset();P.receivePhoneEvent("rich",{kind:"message",id:"read-this",sender:driver,recipient:"shared",text:"Review later",attachment:false});await P.refreshPhoneRead();assert.equal(calls.length,0);A.setPhoneActivity({readReceipts:true});await P.refreshPhoneRead();assert.equal(calls.length,0);active.set(phone,{});
