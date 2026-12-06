@@ -7,6 +7,7 @@ import { phoneAdapter, type PhoneEvent } from "./phoneAdapters/index.js";
 import { phoneChatRoute, phoneContext, queuePhoneText } from "./phoneChatStore.js";
 import { taint } from "./taint.js";
 import { PHONE_FILE_LIMIT } from "./phoneRich.js";
+import { transcribePhoneAudio } from "./phoneSpeech.js";
 
 type Job = { id: number; provider: string; revision: string; thread_id: string; payload: string; attempts: number };
 let busy = false;
@@ -30,12 +31,10 @@ export async function processPhoneMedia() {
       if (total > PHONE_FILE_LIMIT) throw new Error("Attachments exceed the 20 MiB limit");
       const path = saveUpload(job.thread_id, `${uid("media")}-${file.name}`, bytes); paths.push(path);
       notes.push(`File: /bot/work/${path} (${file.mimeType})`);
-      if (file.mimeType.startsWith("audio/")) {
-        if (getSetting("phone_voice") === "1" && process.env.PITCREW_SPEECH_URL) {
-          const response = await fetch(`${process.env.PITCREW_SPEECH_URL.replace(/\/$/, "")}/transcribe`, { method: "POST", body: new Uint8Array(bytes), signal: AbortSignal.timeout(180000), headers: { "Content-Type": "application/octet-stream" } });
-          if (!response.ok) throw new Error("Local voice transcription failed");
-          const transcript = await response.json() as { text?: unknown };
-          if (typeof transcript.text !== "string" || transcript.text.length > 20000) throw new Error("Invalid voice transcript");
+      if (/^audio\//i.test(file.mimeType)) {
+        if (getSetting("phone_voice") === "1") {
+          const transcript = await transcribePhoneAudio(bytes, () => { const current = phoneChatRoute(); return getSetting("phone_voice") === "1" && getSetting("paused") !== "1" && current.enabled && current.revision === job.revision && current.threadId === job.thread_id; });
+          notes.push(`Transcription source: ${transcript.source}`);
           notes.push(`Voice transcript (may contain recognition errors; confirm ambiguous consequential details): ${JSON.stringify(transcript.text)}`);
         } else notes.push("Voice recording saved but transcription is disabled. Do not claim to have listened to it.");
       }

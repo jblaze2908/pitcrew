@@ -2,7 +2,7 @@
 import { api } from "../../lib/api";
 import { useFetch } from "../../lib/useFetch";
 import { num, when } from "../../lib/format";
-import { Row, Section, TextSave, Toggle, Wide } from "./kit";
+import { Row, SecretRow, Section, TextSave, Toggle, Wide } from "./kit";
 type Activity = { proactive: boolean; everyHours: number; quietStart: string; quietEnd: string; maxDaily: number; reactions: boolean; typing: boolean; tapbackApprovals: boolean; voice: boolean; readReceipts: boolean; urgentQuiet: boolean;
   tasks?: { id: string; title: string; notes: string; status: string; due_at: number | null }[] };
 export function PhoneActivity() {
@@ -32,9 +32,10 @@ export function PhoneActivity() {
     <Row label="Tapback approvals" help="React 👍 to the exact approval request to approve once, or 👎 to deny. Changed, expired or already decided requests cannot run. Payments and requests needing a form stay in Pitcrew.">
       <Toggle label="Tapback approvals" on={d.tapbackApprovals} onChange={tapbackApprovals => save({ tapbackApprovals })} />
     </Row>
-    <Row label="Voice transcription" help="Transcribe voice messages on your server. Recognition can be imperfect; consequential actions still need approval.">
+    <Row label="Voice transcription" help="Transcribe voice messages using the speech provider below. Recognition can be imperfect; consequential actions still need approval.">
       <Toggle label="Voice transcription" on={d.voice} onChange={voice => save({ voice })} />
     </Row>
+    <SpeechSettings />
     <Row label="Urgent updates during quiet hours" help="Allow updates marked urgent through quiet hours. The daily limit still applies. Your iPhone's Focus settings control whether Messages can interrupt you.">
       <Toggle label="Urgent updates during quiet hours" on={d.urgentQuiet} onChange={urgentQuiet => save({ urgentQuiet })} />
     </Row>
@@ -49,4 +50,30 @@ export function PhoneActivity() {
       {d.tasks?.length ? d.tasks.map(t => <p key={t.id}>{t.title} · {t.status}{t.due_at ? ` · ${when(t.due_at)}` : ""}</p>) : <p className="st-empty">No tasks yet. Ask the Chief to track one in your phone conversation.</p>}
     </Wide>
   </Section>;
+}
+
+type Speech = { provider: "local" | "groq"; model: string; localFallback: boolean; groqKey: boolean };
+function SpeechSettings() {
+  const f = useFetch(() => api.get<Speech>("/api/phone-chat/speech"), []), d = f.data;
+  if (!d) return f.error ? <Wide><p className="badc">{f.error}</p></Wide> : null;
+  const save = async (patch: Partial<Speech> & { key?: string }) => { await api.put("/api/phone-chat/speech", patch); f.reload(); };
+  return <>
+    <Row label="Speech provider" help="Groq uploads audio for transcription after local conversion. Local Whisper keeps transcription on your server.">
+      <select className="st-in" aria-label="Speech provider" value={d.provider} onChange={e => { void save({ provider: e.target.value as Speech["provider"] }); }}>
+        <option value="local">Local Whisper</option><option value="groq">Groq</option>
+      </select>
+    </Row>
+    <SecretRow label="Groq API key" has={d.groqKey} placeholder="Paste Groq API key" help="Stored encrypted and never shown again. Saving a key selects Groq. Your Groq account's usage limits apply."
+      onSave={key => save({ key, provider: "groq" })} onRemove={() => save({ key: "", provider: "local" })} />
+    {d.provider === "groq" && <>
+      <Row label="Groq speech model" help={!d.groqKey ? "Save a Groq key to enable cloud transcription." : "Large v3 prioritises accuracy; Turbo prioritises speed. Language is detected automatically."}>
+        <select className="st-in" aria-label="Groq speech model" value={d.model} onChange={e => { void save({ model: e.target.value }); }}>
+          <option value="whisper-large-v3">Whisper large v3</option><option value="whisper-large-v3-turbo">Whisper large v3 Turbo</option>
+        </select>
+      </Row>
+      <Row label="Local speech fallback" help="If Groq is unavailable or rate limited, use local Whisper. Fallback transcripts are marked for the Chief and may be less accurate.">
+        <Toggle label="Local speech fallback" on={d.localFallback} onChange={localFallback => save({ localFallback })} />
+      </Row>
+    </>}
+  </>;
 }

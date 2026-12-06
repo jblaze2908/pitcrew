@@ -13,6 +13,7 @@ import { httpErr } from "../auth.js";
 import { phoneChatConfig, setPhoneChatConfig, authenticatePhoneWebhook, phoneFailures, retryPhoneFailed } from "../runtime/phoneChatStore.js";
 import { receivePhoneEvent, testPhoneChat, connectPhoneChat } from "../runtime/phoneChat.js";
 import { phoneAdapter } from "../runtime/phoneAdapters/index.js";
+import { SpeechSettings, phoneSpeechConfig, setPhoneSpeech } from "../runtime/phoneSpeech.js";
 
 const Config = z.object({ provider: z.string().max(40).optional(), enabled: z.boolean().optional(), driver: z.string().max(254).optional(), line: z.string().max(254).optional(),
   credentials: z.record(z.string().max(40), z.string().max(2000)).optional() });
@@ -20,6 +21,11 @@ const Activity = z.object({ proactive: z.boolean().optional(), everyHours: z.num
   quietStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), quietEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
   maxDaily: z.number().int().min(1).max(30).optional(), reactions: z.boolean().optional(), typing: z.boolean().optional(), tapbackApprovals: z.boolean().optional(), voice: z.boolean().optional(), readReceipts: z.boolean().optional(), urgentQuiet: z.boolean().optional() });
 export const phoneChatRoutes = new Hono<Env>()
+  .get("/api/phone-chat/speech", signedIn, c => c.json(phoneSpeechConfig()))
+  .put("/api/phone-chat/speech", signedIn, async c => {
+    const p = SpeechSettings.safeParse(await readJson(c)); if (!p.success) throw httpErr(400, "Invalid speech settings");
+    return c.json(setPhoneSpeech(p.data));
+  })
   .get("/api/phone-chat/groups", signedIn, c => c.json(listPhoneGroups()))
   .post("/api/phone-chat/groups", signedIn, async c => c.json(addPhoneGroup(await readJson(c))))
   .delete("/api/phone-chat/groups/:id", signedIn, async c => {
