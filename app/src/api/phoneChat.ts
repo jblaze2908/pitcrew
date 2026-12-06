@@ -2,7 +2,8 @@
 import { phoneActivityConfig, setPhoneActivity, driverTasks } from "../runtime/phoneActivity.js";
 import { syncPhoneProactive } from "../runtime/phoneProactive.js";
 import { listPhoneGroups, addPhoneGroup } from "../runtime/phoneGroups.js";
-import { run } from "../db.js";
+import { interrupt } from "../runtime/turns.js";
+import { one, run } from "../db.js";
 import { deviceConfig, rotateDeviceToken, disableDevice, receiveDeviceEvent } from "../runtime/phoneDevice.js";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -21,7 +22,13 @@ const Activity = z.object({ proactive: z.boolean().optional(), everyHours: z.num
 export const phoneChatRoutes = new Hono<Env>()
   .get("/api/phone-chat/groups", signedIn, c => c.json(listPhoneGroups()))
   .post("/api/phone-chat/groups", signedIn, async c => c.json(addPhoneGroup(await readJson(c))))
-  .delete("/api/phone-chat/groups/:id", signedIn, c => { run("UPDATE phone_groups SET enabled=0 WHERE id=?", c.req.param("id")); return c.json(listPhoneGroups()); })
+  .delete("/api/phone-chat/groups/:id", signedIn, async c => {
+    const id = c.req.param("id"), group = one<{ thread_id: string }>("SELECT thread_id FROM phone_groups WHERE id=?", id);
+    run("UPDATE phone_groups SET enabled=0 WHERE id=?", id);
+    run("UPDATE phone_chat_outbox SET status='cancelled' WHERE space_id=? AND status IN ('pending','failed')", id);
+    if (group) { run("DELETE FROM queued WHERE thread_id=? AND trigger='phone_group'", group.thread_id); await interrupt(group.thread_id).catch(() => {}); }
+    return c.json(listPhoneGroups());
+  })
   .get("/api/phone-chat/device", signedIn, c => c.json(deviceConfig()))
   .post("/api/phone-chat/device/token", signedIn, c => c.json(rotateDeviceToken()))
   .delete("/api/phone-chat/device/token", signedIn, c => c.json(disableDevice()))

@@ -13,6 +13,7 @@ const D=await import("../app/dist/src/db.js"),S=await import("../app/dist/src/ru
 const C=await import("../app/dist/src/crew.js"),A=await import("../app/dist/src/runtime/phoneActivity.js"),Rich=await import("../app/dist/src/runtime/phoneRich.js");
 const Media=await import("../app/dist/src/runtime/phoneMedia.js"),Device=await import("../app/dist/src/runtime/phoneDevice.js"),Groups=await import("../app/dist/src/runtime/phoneGroups.js");
 const {registerPhoneAdapter}=await import("../app/dist/src/runtime/phoneAdapters/index.js"),{photonAdapter}=await import("../app/dist/src/runtime/phoneAdapters/photon.js");
+const {startQueued}=await import("../app/dist/src/runtime/turns.js");
 const {active}=await import("../app/dist/src/runtime/state.js");
 const {dynamicTools}=await import("../app/dist/src/crewTools.js"),{dynamicTool}=await import("../app/dist/src/runtime/tools.js"),{gate}=await import("../app/dist/src/runtime/gate.js");
 const {api}=await import("../app/dist/src/api/index.js"),auth=await import("../app/dist/src/auth.js");
@@ -91,6 +92,7 @@ test("group assistants require driver-discovered conversations, isolate memory a
  assert.equal(P.receivePhoneEvent("photon",{...event,id:"stranger",sender:"+15555550104"}).ignored,true);assert.equal(P.receivePhoneEvent("photon",{...event,id:"allowed",sender:"+15555550103"}).threadId,group.thread_id);
  assert.doesNotMatch(C.instructions(bot,[]),/private preferences/);assert.match(C.instructions(bot,[]),/isolated assistant/);
  S.queuePhoneEvent(990001,group.thread_id,"agent",{text:"Shared reply"});assert.equal(D.one("SELECT space_id FROM phone_chat_outbox WHERE event_id=990001").space_id,"opaque-group");assert.equal(S.phoneRelatedThread(group.thread_id),false);
+ D.run("UPDATE phone_groups SET enabled=0 WHERE id=?",group.id);assert.equal(startQueued(group.thread_id),false);
  }finally{D.setSetting("phone_chat_provider",old.provider);}
 });
 test("device and group configuration endpoints require the driver session and never return saved tokens",async()=>{
@@ -106,4 +108,10 @@ test("voice recordings use only the configured local speech service and include 
 test("read acknowledgements require both opt-in and an active turn and never mean approval",async()=>{
  reset();P.receivePhoneEvent("rich",{kind:"message",id:"read-this",sender:driver,recipient:"shared",text:"Review later",attachment:false});await P.refreshPhoneRead();assert.equal(calls.length,0);A.setPhoneActivity({readReceipts:true});await P.refreshPhoneRead();assert.equal(calls.length,0);active.set(phone,{});
  try{await P.refreshPhoneRead();await P.refreshPhoneRead();assert.deepEqual(calls,[{kind:"read",target:"read-this"}]);}finally{active.delete(phone);}
+});
+
+test("device-triggered replies use the same daily attention budget as other background updates",()=>{
+ reset();A.setPhoneActivity({maxDaily:1});const turn=D.uid("tu");D.run("INSERT INTO turns(id,thread_id,bot_id,status,trigger,started_at) VALUES(?,?,?,'completed','phone_device',?)",turn,phone,chief.id,D.now());
+ for(const text of ["Useful arrival follow-up","Another follow-up","QUIET"]){const e=Number(D.run("INSERT INTO events(thread_id,turn_id,kind,data,ts) VALUES(?,?,'agent',?,?)",phone,turn,JSON.stringify({text}),D.now()).lastInsertRowid);S.queuePhoneEvent(e,phone,"agent",{text});}
+ assert.equal(D.one("SELECT count(*) n FROM phone_chat_outbox").n,1);assert.equal(D.one("SELECT background FROM phone_chat_outbox").background,1);
 });

@@ -326,6 +326,7 @@ export function startQueued(threadId: string, quiet = false) {
   if (active.has(threadId)) return false;
   const t = getThread(threadId), b = t && getBot(t.bot_id), q = b && peekQueued(threadId);
   if (!q) return false;
+  if (q.via === "phone_group" && (getSetting("phone_chat_enabled") !== "1" || !one("SELECT 1 FROM phone_groups WHERE thread_id=? AND enabled=1 AND revision=?", threadId, getSetting("phone_chat_revision", "")))) return false;
   const why = blockedReason(b);
   if (why) { if (q.via === "schedule") scheduleRunWaiting(threadId, why); if (!quiet) addEvent(threadId, null, "error", { text: `${why} Your queued message is still waiting.` }); return false; }
   takeQueued(threadId, q.id);

@@ -1,4 +1,5 @@
 // Phone chat settings and reply storage are transport-neutral. Credentials and webhook secrets are isolated per adapter.
+import { notifyPhone } from "./phoneActivity.js";
 import { bindPhoneApproval } from "./phoneRich.js";
 import { redact } from "../jev.js";
 import { phoneMayApprove } from "./push.js";
@@ -139,6 +140,7 @@ export function queuePhoneEvent(eventId: number, threadId: string, kind: string,
       text = `${p.title}${command ? `\nCommand: ${command}` : ""}\n${tapback ? "React to THIS message: 👍 approve once, 👎 deny. " : ""}Review in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
     }
   }
+  if (device && ["agent", "error"].includes(kind)) { if (text && !/^\s*QUIET\b/.test(text)) notifyPhone(`device-reply:${eventId}`, text); return; }
   if (kind === "surface") text = `Open this panel in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
   if (text && !(device && /^\s*QUIET\b/.test(text))) {
     queuePhoneText(eventId, text, background);
