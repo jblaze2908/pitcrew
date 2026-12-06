@@ -70,9 +70,14 @@ test("tasks persist updates, can be snoozed and completed and never approve acti
  assert.equal(A.manageDriverTask({action:"update",id:t.id,status:"done",due:null}).due_at,null);
  assert.equal(A.driverTasks().find(x=>x.id===t.id).status,"done");
 });
-test("native acknowledgements are durable reactions and incoming tapbacks only record feedback on known messages",async()=>{
+test("native reactions are agent-chosen, never automatic, and incoming tapbacks only record feedback",async()=>{
  reset();A.setPhoneActivity({reactions:true});const event={kind:"message",id:"emoji-input",sender:driver,recipient:"shared",text:"Thanks 👨‍👩‍👧‍👦",attachment:false};
- P.receivePhoneEvent("activity",event);P.receivePhoneEvent("activity",event);await P.flushPhoneChat();assert.deepEqual(calls,[["reaction","emoji-input","👍"]]);
+ P.receivePhoneEvent("activity",event);P.receivePhoneEvent("activity",event);await P.flushPhoneChat();assert.deepEqual(calls,[]);
+ assert.equal(S.choosePhoneReaction(phone,"🫡").queued,true);await P.flushPhoneChat();assert.deepEqual(calls,[["reaction","emoji-input","🫡"]]);
+ assert.equal(S.choosePhoneReaction(phone,"❤️","emoji-input").queued,false);
+ assert.throws(()=>S.choosePhoneReaction(phone,"hello"),/one emoji/);assert.throws(()=>S.choosePhoneReaction(phone,"👍❤️"),/one emoji/);
+ assert.throws(()=>S.choosePhoneReaction("another-thread","❤️"),/not enabled/);assert.throws(()=>S.choosePhoneReaction(phone,"❤️","foreign-id"),/No matching/);
+ A.setPhoneActivity({reactions:false});assert.throws(()=>S.choosePhoneReaction(phone,"❤️"),/not enabled/);A.setPhoneActivity({reactions:true});
  S.queuePhoneText(9000002,"Your task is done");await P.flushPhoneChat();const reply=D.one("SELECT handle FROM phone_chat_outbox WHERE event_id=9000002");
  const queuedBefore=D.one("SELECT count(*) n FROM queued").n,pits=D.one("SELECT count(*) n FROM pitstops WHERE status='approved'").n;
  const reaction={kind:"reaction",id:"reaction-1",sender:driver,recipient:"shared",target:reply.handle,emoji:"❤️"};
