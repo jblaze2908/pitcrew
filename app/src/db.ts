@@ -266,3 +266,17 @@ db.exec(`CREATE TABLE IF NOT EXISTS phone_groups (id TEXT PRIMARY KEY, revision 
   members TEXT NOT NULL, bot_id TEXT NOT NULL UNIQUE, thread_id TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS phone_group_discoveries (id TEXT PRIMARY KEY, revision TEXT NOT NULL, seen_at INTEGER NOT NULL);`);
 try { db.exec("ALTER TABLE phone_chat_outbox ADD COLUMN space_id TEXT"); } catch (e: any) { if (!String(e.message).includes("duplicate column")) throw e; }
+
+// Only conversations admitted as long-running populate these tables; short and scheduled threads keep their old path.
+db.exec(`CREATE TABLE IF NOT EXISTS context_threads (thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+  captured_through INTEGER NOT NULL DEFAULT 0, activated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS context_work (event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'unreviewed', title TEXT NOT NULL,
+  next_step TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '[]', revision INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS context_work_thread ON context_work(thread_id,status,event_id);
+CREATE TABLE IF NOT EXISTS context_checkpoints (thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL, through_event INTEGER NOT NULL, body TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(thread_id,version));
+CREATE VIRTUAL TABLE IF NOT EXISTS context_search USING fts5(text, thread_id UNINDEXED, tokenize='unicode61');
+CREATE TRIGGER IF NOT EXISTS context_search_event_deleted AFTER DELETE ON events BEGIN DELETE FROM context_search WHERE rowid=old.id; END;
+CREATE TRIGGER IF NOT EXISTS context_search_thread_deleted AFTER DELETE ON threads BEGIN DELETE FROM context_search WHERE thread_id=old.id; END;`);

@@ -224,3 +224,16 @@ Checklist:
 - [x] HIRE flow
 - [x] generative UI surface render + form round trip
 - [x] deployed at `$PITCREW_HOST` with TLS
+
+
+## Continuity for long conversations
+
+`runtime/continuity.ts` adds an external working set to long driver conversations only. Settings → General controls whether it is enabled and the driver-message threshold (20 by default, bounded 10–100). At least two driver messages plus 70% reported context pressure also qualifies. Only direct, routed and phone driver threads qualify; scheduled/delegated runs and shared groups are excluded. Short conversations do not populate the continuity tables or gain the extra tools.
+
+Activation backfills genuine driver messages as **unreviewed**, not inferred tasks. `conversation_work` reconciles them using source event IDs, revisions, status, next steps and evidence. Completion is an agent claim; it cannot change a pit stop or permission. Pending runtime approvals are loaded separately. Rewinding completion/cancellation evidence reopens the original request. Explicit reminders remain in the existing task/schedule system.
+
+`save_context_checkpoint` stores bounded, versioned goals, decisions, constraints and next steps with citations. References must belong to the current conversation and remain visible. Earlier constraints cannot disappear unless expired or explicitly superseded by a later driver correction cited in the replacement. Stale writes are refused. The model maintains these semantic checkpoints during normal work; after five new driver messages it receives a maintenance reminder. There is no separate summarizer model or additional background model call. If the model has not saved a valid checkpoint, the work ledger and original messages remain recoverable; the system does not fabricate a summary.
+
+`search_history` uses a local FTS5 index of long-conversation messages, with credential redaction, exact event IDs and pagination. Retrieval is scoped to the calling member. `read_thread(after: eventId - 1)` provides original evidence and source IDs. Deleting source events or a thread removes its search index entries. Rewound material is excluded from retrieval and checkpoint restoration. The driver can inspect state at authenticated `GET /api/threads/:id/context`, paginating with `before` and optionally `includeClosed=1`.
+
+The existing brain runtime still owns compaction. Continuity is injected as bounded historical **data**, never permission; subsequent turns receive changes rather than repeated full snapshots. A compaction notification clears the delivery cache so the next turn gets the current working set. Tool-set replacement includes continuity in the handoff; a process restart reloads durable state. Native compaction is not intercepted mid-turn, and successful extraction of semantic memories is not assumed. Engram and existing memory review/expiry rules remain in place. Scheduled reviews already use independent threads and continue sending only notable results to phone chat.

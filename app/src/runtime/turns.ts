@@ -28,6 +28,7 @@ import { scheduleRunStarted, scheduleRunEnded, scheduleRunWaiting, scheduleRunCa
 import { listSkills, skillIndex } from "./skills.js";
 import { CHANGELOG } from "../changelog.js";
 import { runReport, retroReason, retroPrompt, weeklyDue, retroOutcome } from "./retro.js";
+import { syncContinuity, continuityContext, forgetContinuity } from "./continuity.js";
 import type { Bot } from "../../shared/types.js";
 import type { Brain } from "../computer.js";
 import { httpErr } from "../auth.js";
@@ -103,7 +104,7 @@ export const toolsSig = (tools: { name?: string }[]) => createHash("sha1").updat
 export const TOOLS_CHANGED = "This thread continues an earlier conversation. Your tools changed since it started, so it was restarted. Files in /bot/work are as you left them.";
 export function recap(threadId: string, carry: string | null = null, current = "", max = 8000, head = TOOLS_CHANGED) {
   const notes = getThread(threadId)?.notes;
-  return [carry, notes ? `Notes you kept for this thread:\n${notes}` : "", `${head} The latest messages, oldest first:\n\n${recentLines(threadId, current, max).join("\n\n")}`].filter(Boolean).join("\n\n");
+  return [carry, continuityContext(threadId), notes ? `Notes you kept for this thread:\n${notes}` : "", `${head} The latest messages, oldest first:\n\n${recentLines(threadId, current, max).join("\n\n")}`].filter(Boolean).join("\n\n");
 }
 /** The latest driver and member messages, oldest first, within max chars (recap, side questions). */
 export function recentLines(threadId: string, current = "", max = 8000, me = "You") {
@@ -127,6 +128,7 @@ export async function forkThread(c: Brain, b: Bot, codexId: string, extra: Recor
 }
 /** A Codex thread the Pitcrew thread no longer uses: stop routing its notifications, forget its rollout, unload it. */
 export function dropCodex(c: Brain, codexId: string) {
+  forgetContinuity(codexId);
   byCodex.delete(codexId); forgetRollout(codexId);
   return c.unload(codexId);
 }
@@ -155,7 +157,8 @@ export async function startTurn(threadId: string, text: string, attachments: str
     if (!c.up) await ensureMemberToken(b);
     await c.ensure();
     let codexId = t.codex_id;
-    const tools = dynamicTools(b, await toolManifest(), { engram: memberLinked(b), images: providerReady("openrouter"), claude: claudeStatus().connected }), sig = toolsSig(tools);
+    const long = syncContinuity(threadId);
+    const tools = dynamicTools(b, await toolManifest(), { engram: memberLinked(b), images: providerReady("openrouter"), claude: claudeStatus().connected, continuity: long }), sig = toolsSig(tools);
     // Dynamic tools are fixed at thread/start: resume and fork keep the old set (codex 0.156.1; their params have no
     // dynamicTools). When the set changed since this Codex thread started, start a new one and carry a recap over.
     if (codexId && t.tools_sig !== sig) {
@@ -220,7 +223,9 @@ export async function startTurn(threadId: string, text: string, attachments: str
     // A fork leaves the carry (a recap, a rewind note) for the thread's next real turn.
     const carry = runOn === codexId ? getThread(threadId)!.carry : null;
     if (carry) run("UPDATE threads SET carry=NULL WHERE id=?", threadId);
-    const ctx = { ...(memDelta ? { pitcrew_memory: { kind: "application", value: memDelta } } : {}), ...(refreshed ? { pitcrew_engram: { kind: "application", value: refreshed } } : {}) };
+    const continuity = long ? continuityContext(threadId, runOn) : null;
+    const ctx = { ...(memDelta ? { pitcrew_memory: { kind: "application", value: memDelta } } : {}), ...(refreshed ? { pitcrew_engram: { kind: "application", value: refreshed } } : {}),
+      ...(continuity ? { pitcrew_continuity: { kind: "application", value: continuity } } : {}) };
     // Every turn names the computer environment, so commands never run in the brain itself.
     const r = await c.request("turn/start", { threadId: runOn, environments: ENVS, input: toInput(b.id, carry ? `${carry}\n\n---\n\n${text}` : text, attachments), responsesapiClientMetadata: { pitcrew_turn: turnId },
       ...(Object.keys(ctx).length ? { additionalContext: ctx } : {}) }, 120000);
@@ -229,6 +234,7 @@ export async function startTurn(threadId: string, text: string, attachments: str
     if (a) a.codexTurnId = r.turn.id;
     run("UPDATE turns SET codex_turn_id=?, status='running' WHERE id=?", r.turn.id, turnId);
   } catch (e: any) {
+    forgetContinuity(getThread(threadId)?.codex_id || "");
     finishTurn(threadId, "failed", e.message);
     throw Object.assign(new Error(e.message), { silent: true });
   }

@@ -6,6 +6,7 @@ import { botDir, ensureDirs } from "../computer.js";
 import { bus } from "./bus.js";
 import { queuePhoneEvent } from "./phoneChatStore.js";
 import { folded } from "./state.js";
+import { syncContinuity } from "./continuity.js";
 import type { ThreadRow } from "../models.js";
 import type { ThreadStatus, EventKind } from "../../shared/types.js";
 
@@ -17,6 +18,7 @@ export function addEvent(threadId: string, turnId: string | null | undefined, ki
   const f = turnId ? folded.get(turnId) : undefined;
   if (f && kind !== "pitstop") { if (kind === "agent") f.reply = String((data as { text?: unknown }).text || ""); else if (kind === "tool") f.steps++; return; }
   const r = run("INSERT INTO events(thread_id,turn_id,kind,data,ts) VALUES(?,?,?,?,?)", threadId, turnId ?? null, kind, JSON.stringify(data), now());
+  if (kind === "user" || kind === "agent") syncContinuity(threadId);
   run("UPDATE threads SET updated_at=? WHERE id=?", now(), threadId);
   queuePhoneEvent(Number(r.lastInsertRowid), threadId, kind, data);
   bus.emit("event", { id: Number(r.lastInsertRowid), threadId, turnId, kind, data, ts: now(), ...live });
@@ -100,6 +102,7 @@ export function readThread(threadId: string, after = 0) {
   const t = getThread(threadId);
   if (!t) return null;
   const rows = all<{ id: number; kind: string; data: string; ts: number }>("SELECT id, kind, data, ts FROM events WHERE thread_id=? AND id>? ORDER BY id LIMIT 400", threadId, after);
+  const long = syncContinuity(threadId);
   const out: string[] = []; let size = 0, last = after;
   for (const r of rows) {
     const d = json<Record<string, any>>(r.data, {});
@@ -110,7 +113,8 @@ export function readThread(threadId: string, after = 0) {
       : r.kind === "pitstop" ? `  · pit stop ${d.id}` : r.kind === "error" ? `Error: ${d.text}` : r.kind === "system" ? `Note: ${d.text}` : null;
     if (line == null) { last = r.id; continue; }
     if (size + line.length > READ_PAGE && out.length) break;
-    out.push(line); size += line.length; last = r.id;
+    const cited = long ? `[event ${r.id}] ${line}` : line;
+    out.push(cited); size += cited.length; last = r.id;
   }
   const more = !!one("SELECT 1 FROM events WHERE thread_id=? AND id>?", threadId, last);
   return { title: t.title, botId: t.bot_id, text: out.join("\n"), next: more ? last : null };

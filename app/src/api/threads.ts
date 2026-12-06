@@ -14,6 +14,7 @@ import { threadView } from "./views.js";
 import { threadPage } from "./lists.js";
 import { resolveSurface } from "../ledger.js";
 import { nameFromConversation } from "../runtime/titles.js";
+import { conversationWork } from "../runtime/continuity.js";
 import type { Ask, Origin, PlanStatus, RoutePick } from "../../shared/types.js";
 import type { SurfaceRow, ThreadRow } from "../models.js";
 
@@ -47,6 +48,12 @@ function openRouted(botId: string, text: string, origin: Origin, test = false) {
 export const threadRoutes = new Hono<Env>()
   // ?q=&bot=&archived=1&test=1&before=<cursor>&limit=; the cost per page is in threadPage()'s comment.
   .get("/api/threads", signedIn, (c) => c.json(threadPage(c.req.query())))
+  .get("/api/threads/:id/context", signedIn, c => {
+    const id = c.req.param("id"); if (!one("SELECT 1 FROM threads WHERE id=?", id)) throw httpErr(404, "No such thread");
+    const before = z.coerce.number().int().positive().safeParse(c.req.query("before") ?? Number.MAX_SAFE_INTEGER);
+    if (!before.success) throw httpErr(400, "Invalid context page");
+    return c.json(conversationWork(id, before.data, c.req.query("includeClosed") === "1"));
+  })
   .post("/api/threads", signedIn, async (c) => {
     const b = await jsonBody(c, NewThread); if (!getBot(b.botId as string)) throw httpErr(404, "No such crew member");
     const id = uid("th"); run("INSERT INTO threads(id,bot_id,title,autonomy,test,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", id, b.botId as string, b.title, newThreadAutonomy(), b.test ? 1 : 0, now(), now());

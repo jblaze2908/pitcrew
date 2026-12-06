@@ -178,12 +178,12 @@ export function ruleVerdict(call: Call, policy: Policy = DEFAULT_POLICY): Verdic
 
 // Strips secret values from a call before it is stored (audit, jev_labels). Field values go when their label looks
 // secret; card numbers, API keys and key=value credentials go wherever they appear. Strings are capped to bound row size.
-const scrub = (s: unknown) => String(s).replace(KEYISH, "[redacted:token]").replace(CARDISH, (m) => (m.replace(/\D/g, "").length >= 13 ? "[redacted:card]" : m))
-  .replace(ASSIGNED, (_, k, sep) => `${k}${sep}[redacted:${secretKind(k) || "token"}]`).slice(0, 4000);
-export function redact<T>(call: T): T {
+const scrub = (s: unknown, max: number) => String(s).replace(KEYISH, "[redacted:token]").replace(CARDISH, (m) => (m.replace(/\D/g, "").length >= 13 ? "[redacted:card]" : m))
+  .replace(ASSIGNED, (_, k, sep) => `${k}${sep}[redacted:${secretKind(k) || "token"}]`).slice(0, max);
+export function redact<T>(call: T, maxString = 4000): T {
   const byRef = new Map<string, string>(((call as Call)?.arguments?.grounded_elements || []).map((e) => [e.ref, e.element]));
   const walk = (v: any): any => {
-    if (typeof v === "string") return scrub(v);
+    if (typeof v === "string") return scrub(v, maxString);
     if (Array.isArray(v)) return v.map(walk);
     if (!v || typeof v !== "object") return v;
     const k = secretKind([v.name, v.element, byRef.get(v.target ?? v.ref)].filter((x) => typeof x === "string").join(" "));

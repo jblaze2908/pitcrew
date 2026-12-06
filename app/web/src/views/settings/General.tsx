@@ -4,6 +4,7 @@ import type { State } from "../../../../shared/types";
 import { Seg } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useStore } from "../../lib/store";
+import { num } from "../../lib/format";
 import { Row, Section, TabHead, TextSave, Toggle, useSaved } from "./kit";
 
 type Theme = "system" | "dark" | "light";
@@ -36,6 +37,7 @@ export function General() {
   const save = useSetting();
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [nameSaved, flashName] = useSaved(), [themeSaved, flashTheme] = useSaved(), [voiceSaved, flashVoice] = useSaved(), [plansSaved, flashPlans] = useSaved(), [currencySaved, flashCurrency] = useSaved();
+  const [contextSaved, flashContext] = useSaved(), [thresholdSaved, flashThreshold] = useSaved();
   return (
     <>
       <TabHead title="General" intro="How Pitcrew looks, and how the crew talks to you." />
@@ -53,6 +55,13 @@ export function General() {
         </Row>
       </Section>
       <Section title="How the crew works">
+        <Row label="Long conversation continuity" help="Keep source-linked work and checkpoints in long driver conversations. Short chats, scheduled reviews, group chats and delegated tasks are excluded. Existing permissions still apply." saved={contextSaved}>
+          <Toggle label="Long conversation continuity" on={S.contextContinuity} onChange={v => save({ contextContinuity: v }, flashContext)} />
+        </Row>
+        <Row label="Long conversation starts after" help="Counts your messages in one conversation. A conversation can also qualify when it approaches its model's context limit." saved={thresholdSaved}>
+          <TextSave value={String(S.contextMessageThreshold)} onSave={v => save({ contextMessageThreshold: Number(v) }, flashThreshold)} />
+          <span>{num(S.contextMessageThreshold)} driver messages</span>
+        </Row>
         <Row label="Plain voice for everyone" help="Members drop their personality and write plainly. Pit stops and anything about money are always plain." saved={voiceSaved}>
           <Toggle label="Plain voice for everyone" on={S.plainVoice} onChange={(v) => save({ plainVoice: v }, flashVoice)} />
         </Row>
