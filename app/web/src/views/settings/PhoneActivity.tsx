@@ -26,7 +26,7 @@ export function PhoneActivity() {
     <Row label="Daily background update limit" help="Caps background updates, including scheduled reports. Regular chat replies are separate.">
       <TextSave value={String(d.maxDaily)} onSave={value => save({ maxDaily: Number(value) })} />
     </Row>
-    <Row label="Native reactions" help="Acknowledge your messages and record reactions to replies as feedback. A reaction never approves an action. Requires a provider with reaction support.">
+    <Row label="Native reactions" help="Let the agent choose whether to react and which emoji to use. Record your reactions to replies as feedback. A reaction never approves an action. Requires a provider with reaction support.">
       <Toggle label="Native reactions" on={d.reactions} onChange={reactions => save({ reactions })} />
     </Row>
     <Row label="Typing indicators" help="Show when the Chief is working in the phone conversation, if supported by the provider.">

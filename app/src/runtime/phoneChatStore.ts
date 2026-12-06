@@ -72,12 +72,29 @@ export function queuePhoneText(eventId: number, text: string, background = false
       r.provider, r.revision, eventId, i / limit, r.driver, r.line, chars.slice(i, i + limit).join(""), now(), now(), background ? 1 : 0);
   }
 }
-export function queuePhoneReaction(eventId: number, target: string, emoji = "👍") {
+export function queuePhoneReaction(eventId: number, target: string, emoji: string) {
   const r = phoneChatRoute();
   if (!r.enabled || !phoneAdapter(r.provider).react) return false;
   run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,reaction_target,created_at,updated_at) VALUES(?,?,?,0,?,?,?,?,?,?)",
     r.provider, r.revision, eventId, r.driver, r.line, emoji, target, now(), now());
   return true;
+}
+// Reactions are an explicit agent choice, restricted to authenticated messages in its current phone conversation.
+export function choosePhoneReaction(threadId: string, emoji: string, messageId?: string) {
+  const r = phoneChatRoute();
+  if (!r.enabled || getSetting("phone_reactions") !== "1" || threadId !== r.threadId) throw httpErr(400, "Native reactions are not enabled in this phone conversation");
+  if (!phoneAdapter(r.provider).react) throw httpErr(400, "This phone provider does not support reactions");
+  const segments = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(emoji)];
+  if (emoji.length > 128 || segments.length !== 1 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(emoji)) throw httpErr(400, "Choose one emoji for the reaction");
+  const target = one<{ data: string }>(`SELECT e.data FROM events e JOIN phone_chat_received p ON p.provider=? AND p.handle=json_extract(e.data,'$.phoneMessageId') AND p.thread_id=e.thread_id
+    WHERE e.thread_id=? AND e.kind='system' AND json_extract(e.data,'$.phoneProvider')=?
+    AND (? IS NULL OR json_extract(e.data,'$.phoneMessageId')=?) ORDER BY e.id DESC LIMIT 1`, r.provider, r.threadId, r.provider, messageId ?? null, messageId ?? null);
+  if (!target) throw httpErr(400, "No matching driver message in this phone conversation");
+  const id = json<{ phoneMessageId: string }>(target.data, {}).phoneMessageId;
+  if (one("SELECT 1 FROM phone_chat_outbox WHERE provider=? AND revision=? AND reaction_target=? AND status!='cancelled'", r.provider, r.revision, id)) return { queued: false, reason: "Already reacted to this message" };
+  const ev = run("INSERT INTO events(thread_id,kind,data,ts) VALUES(?,'system',?,?)", threadId, JSON.stringify({ text: `Agent chose a ${emoji} reaction.`, phoneReaction: id }), now());
+  queuePhoneReaction(Number(ev.lastInsertRowid), id, emoji);
+  return { queued: true, emoji, messageId: id };
 }
 export function phoneRelatedThread(threadId: string) {
   const r = phoneChatRoute();

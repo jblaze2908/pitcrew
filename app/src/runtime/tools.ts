@@ -1,6 +1,7 @@
 // Pitcrew's own dynamic tools: surfaces, shared screenshots, memory, schedules, finding threads, hiring, and the
 // Chief's delegation and plans. Browser and pixel tools go on to runtimeTool.
 import { z } from "zod";
+import { choosePhoneReaction } from "./phoneChatStore.js";
 import { manageDriverTask, notifyPhone, phoneActivityConfig } from "./phoneActivity.js";
 import { one, run, now, uid, audit, driverName } from "../db.js";
 import { freeHue, getBot, listBots, normaliseSpec } from "../crew.js";
@@ -125,6 +126,12 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
       const task = z.object({ action: z.enum(["list", "create", "update"]), id: z.string().max(100).optional(), title: z.string().max(300).optional(), notes: z.string().max(3000).optional(), status: z.enum(["active", "done", "cancelled"]).optional(), due: z.string().datetime({ offset: true }).nullable().optional() }).safeParse(a);
       if (!task.success) return say("Invalid task; use an ISO due timestamp with timezone.", false);
       try { return say(JSON.stringify(manageDriverTask(task.data))); } catch (e: any) { return say(e.message, false); }
+    }
+    case "phone_react": {
+      if (b.kind !== "chief") return say("Only the Crew Chief can react in the phone conversation.", false);
+      const reaction = z.object({ emoji: z.string().min(1).max(128), messageId: z.string().min(1).max(500).optional() }).safeParse(a);
+      if (!reaction.success) return say("Choose an emoji and, optionally, the driver's message ID.", false);
+      try { return say(JSON.stringify(choosePhoneReaction(threadId, reaction.data.emoji, reaction.data.messageId))); } catch (e: any) { return say(e.message, false); }
     }
     case "phone_notify": {
       if (b.kind !== "chief" || !phoneActivityConfig().proactive) return say("Proactive phone messages are not enabled.", false);
