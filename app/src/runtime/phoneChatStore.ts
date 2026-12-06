@@ -1,6 +1,6 @@
 // Phone chat settings and reply storage are transport-neutral. Credentials and webhook secrets are isolated per adapter.
 import { randomBytes } from "node:crypto";
-import { all, one, run, now, uid, getSetting, setSetting, audit } from "../db.js";
+import { all, one, run, now, uid, json, getSetting, setSetting, audit } from "../db.js";
 import { getSecret, putSecret, deleteSecret, httpErr } from "../auth.js";
 import { PUBLIC_URL } from "./util.js";
 import { defaultPhoneProvider, phoneAdapter, phoneProviders, type PhoneContext, type PhoneRoute } from "./phoneAdapters/index.js";
@@ -64,25 +64,50 @@ export function authenticatePhoneWebhook(provider: string, headers: Headers, raw
   return !!secret && phoneAdapter(provider).authenticate(headers, secret, rawBody);
 }
 
-export function queuePhoneText(eventId: number, text: string) {
+export function queuePhoneText(eventId: number, text: string, background = false) {
   const r = phoneChatRoute(), limit = phoneAdapter(r.provider).maxTextLength;
   const chars = Array.from(text);
   for (let i = 0; i < chars.length; i += limit) {
-    run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-      r.provider, r.revision, eventId, i / limit, r.driver, r.line, chars.slice(i, i + limit).join(""), now(), now());
+    run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,created_at,updated_at,background) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      r.provider, r.revision, eventId, i / limit, r.driver, r.line, chars.slice(i, i + limit).join(""), now(), now(), background ? 1 : 0);
   }
 }
-export function queuePhoneEvent(eventId: number, threadId: string, kind: string, data: { text?: unknown; id?: unknown }) {
+export function queuePhoneReaction(eventId: number, target: string, emoji = "👍") {
   const r = phoneChatRoute();
-  if (!r.enabled || r.threadId !== threadId) return;
+  if (!r.enabled || !phoneAdapter(r.provider).react) return false;
+  run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,reaction_target,created_at,updated_at) VALUES(?,?,?,0,?,?,?,?,?,?)",
+    r.provider, r.revision, eventId, r.driver, r.line, emoji, target, now(), now());
+  return true;
+}
+export function phoneRelatedThread(threadId: string) {
+  const r = phoneChatRoute();
+  for (let depth = 0; depth < 10; depth++) {
+    if (threadId === r.threadId) return true;
+    const t = one<{ origin: string | null; private: number }>("SELECT t.origin,b.private FROM threads t JOIN bots b ON b.id=t.bot_id WHERE t.id=?", threadId);
+    if (!t || t.private) return false;
+    if (one("SELECT 1 FROM schedule_runs s JOIN phone_schedule_routes p ON p.schedule_id=s.schedule_id WHERE s.thread_id=? AND p.driver=?", threadId, r.driver)) return true;
+    const origin = json<{ kind?: string; fromThread?: string }>(t.origin, {});
+    if (origin.kind !== "delegated" || !origin.fromThread) return false;
+    threadId = origin.fromThread;
+  }
+  return false;
+}
+export function queuePhoneEvent(eventId: number, threadId: string, kind: string, data: { text?: unknown; id?: unknown; status?: unknown; answer?: unknown; toName?: unknown }) {
+  const r = phoneChatRoute();
+  if (!r.enabled) return;
+  const background = r.threadId !== threadId;
+  if (background && (!["pitstop", "surface"].includes(kind) || !phoneRelatedThread(threadId))) return;
   let text = "";
   if (kind === "agent" || kind === "error") text = String(data.text || "").trim();
+  if (kind === "delegation" && ["answered", "failed"].includes(String(data.status)) && !one("SELECT 1 FROM turns WHERE thread_id=? AND status='running'", threadId)) {
+    text = `${String(data.toName || "Crew member")} ${data.status === "answered" ? "finished" : "could not finish"}: ${String(data.answer || "Open Pitcrew for details").slice(0, 3500)}`;
+  }
   if (kind === "pitstop") {
     const p = one<{ title: string }>("SELECT title FROM pitstops WHERE id=?", String(data.id || ""));
     if (p) text = `${p.title}\nReview in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
   }
   if (kind === "surface") text = `Open this panel in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
-  if (text) queuePhoneText(eventId, text);
+  if (text) queuePhoneText(eventId, text, background);
 }
 export function retryPhoneFailed() {
   const r = phoneChatRoute();

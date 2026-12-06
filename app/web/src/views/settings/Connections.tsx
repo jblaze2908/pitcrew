@@ -8,6 +8,7 @@ import { useStore } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { useFetch } from "../../lib/useFetch";
 import { Menu, Row, SecretRow, Section, TabHead, TextSave, Wide, useSaved } from "./kit";
+import { PhoneActivity } from "./PhoneActivity";
 import { PhoneChat } from "./PhoneChat";
 
 export function Connections() {
@@ -16,6 +17,7 @@ export function Connections() {
       <TabHead title="Connections" intro="Services the crew reaches through Pitcrew. Each says whether it's working." />
       <Memory />
       <PhoneChat />
+      <PhoneActivity />
       <Email />
     </>
   );

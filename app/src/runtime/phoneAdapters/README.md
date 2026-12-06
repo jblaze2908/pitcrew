@@ -28,3 +28,5 @@ Authentication receives the exact bounded request bytes, before JSON parsing. Ve
 `connect` may return a provider-generated `{ id, secret }`; the runtime seals both for that provider. Registration IDs
 let an adapter recognize an existing webhook without pretending its hidden signing secret matches. Default receiving
 addresses and their help text also belong to adapters (Photon shared routing uses the literal `shared`).
+
+Adapters may additionally implement `react(context, targetId, emoji)` and `typing(context, state)`. Reactions use the same durable outbox and uncertain-send handling as text; typing is ephemeral and failure never blocks delivery. Normalize incoming reactions into a separate event, not a user command. The runtime accepts feedback only on known replies for the current driver and route, never as an approval.
