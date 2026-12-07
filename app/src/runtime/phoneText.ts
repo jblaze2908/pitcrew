@@ -28,9 +28,30 @@ function links(text: string) {
   }
   return out.replace(/<(https?:\/\/[^<>\s]+)>/gi, "$1");
 }
+function prose(text: string) {
+  // Protect URL punctuation and escaped literal markers while removing presentation syntax.
+  let marker = "\uE000"; while (text.includes(marker)) marker += "\uE000";
+  const literals: string[] = [], save = (value: string) => `${marker}${literals.push(value) - 1}${marker}`;
+  text = links(text).replace(/https?:\/\/[^\s<>*]+|\\[\\* _~#>]/g, value => {
+    // Closing emphasis belongs to prose, not the URL destination.
+    const suffix = value.startsWith("http") ? value.match(/(__|~~)$/)?.[0] || "" : "";
+    return save(value.startsWith("\\") ? value.slice(1) : value.slice(0, value.length - suffix.length)) + suffix;
+  });
+  text = text.replace(/^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/gm, "$1")
+    .replace(/^ {0,3}>\s?/gm, "")
+    .replace(/^(\s*)[-+*]\s+/gm, "$1• ");
+  for (let pass = 0; pass < 3; pass++) {
+    text = text.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, "$1")
+      .replace(/(?<![\p{L}\p{N}_])__(?=\S)([^\n]*?\S)__(?![\p{L}\p{N}_])/gu, "$1")
+      .replace(/~~(?=\S)([^\n]*?\S)~~/g, "$1")
+      .replace(/(?<![\p{L}\p{N}_*])\*(?=\S)([^*\n]*?\S)\*(?!\*)/gu, "$1")
+      .replace(/(?<![\p{L}\p{N}_])_(?=\S)([^_\n]*?\S)_(?![\p{L}\p{N}_])/gu, "$1");
+  }
+  return text.replace(new RegExp(`${marker}(\\d+)${marker}`, "g"), (_, index) => literals[Number(index)]);
+}
 export function phoneText(text: string) {
-  // Code examples are literal; only prose links should become tappable destinations.
-  return text.split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : links(part)).join("");
+  // Code examples remain literal. All phone text paths share the same plain-text rendering.
+  return text.split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : prose(part)).join("");
 }
 export function phoneTextParts(text: string, limit: number) {
   const chars = Array.from(phoneText(text)), parts: string[] = [];
