@@ -51,11 +51,13 @@ export function notifyPhone(key: string, text: string, { background = true, link
 }
 export function phoneScheduleEnded(turnId: string, status: string, text: string) {
   const r = phoneChatRoute();
-  const s = one<{ id: string; title: string; driver: string; thread_id: string; bot_id: string; private: number }>(`SELECT r.id,s.title,p.driver,r.thread_id,s.bot_id,b.private FROM schedule_runs r JOIN schedules s ON s.id=r.schedule_id
+  const s = one<{ id: string; schedule_id: string; title: string; driver: string; thread_id: string; bot_id: string; private: number }>(`SELECT r.id,r.schedule_id,s.title,p.driver,r.thread_id,s.bot_id,b.private FROM schedule_runs r JOIN schedules s ON s.id=r.schedule_id
     JOIN phone_schedule_routes p ON p.schedule_id=s.id JOIN bots b ON b.id=s.bot_id WHERE r.turn_id=? OR r.id=?`, turnId, turnId);
   if (!s || s.driver !== r.driver || s.private || !["completed", "failed", "interrupted"].includes(status) || (status === "completed" && /^\s*QUIET\b/.test(text))) return;
   const message = status === "completed" ? text : "This run did not finish. Open Pitcrew to review what stopped it.";
-  notifyPhone(`schedule:${s.id}:${status}`, `${s.title || "Scheduled update"}\n${message}`, { link: s.thread_id });
+  // The managed review is ambient conversation, so its internal schedule title and run link are not a message header.
+  const conversational = s.schedule_id === getSetting("phone_proactive_schedule") && status === "completed";
+  notifyPhone(`schedule:${s.id}:${status}`, conversational ? message : `${s.title || "Scheduled update"}\n${message}`, { link: conversational ? "" : s.thread_id });
 }
 export function driverTasks() { return all<{ id: string; title: string; notes: string; status: string; due_at: number | null }>("SELECT id,title,notes,status,due_at FROM driver_tasks ORDER BY status,coalesce(due_at,9223372036854775807),created_at"); }
 export function manageDriverTask(p: { action: "list" | "create" | "update"; id?: string; title?: string; notes?: string; status?: "active" | "done" | "cancelled"; due?: string | null }) {
