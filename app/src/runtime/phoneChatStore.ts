@@ -1,5 +1,6 @@
 // Phone chat settings and reply storage are transport-neutral. Credentials and webhook secrets are isolated per adapter.
 import { notifyPhone } from "./phoneActivity.js";
+import { phoneTextParts } from "./phoneText.js";
 import { bindPhoneApproval } from "./phoneRich.js";
 import { redact } from "../jev.js";
 import { phoneMayApprove } from "./push.js";
@@ -71,10 +72,9 @@ export function authenticatePhoneWebhook(provider: string, headers: Headers, raw
 
 export function queuePhoneText(eventId: number, text: string, background = false) {
   const r = phoneChatRoute(), limit = phoneAdapter(r.provider).maxTextLength;
-  const chars = Array.from(text);
-  for (let i = 0; i < chars.length; i += limit) {
+  for (const [part, content] of phoneTextParts(text, limit).entries()) {
     run("INSERT OR IGNORE INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,created_at,updated_at,background) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      r.provider, r.revision, eventId, i / limit, r.driver, r.line, chars.slice(i, i + limit).join(""), now(), now(), background ? 1 : 0);
+      r.provider, r.revision, eventId, part, r.driver, r.line, content, now(), now(), background ? 1 : 0);
   }
 }
 export function queuePhoneReaction(eventId: number, target: string, emoji: string) {
