@@ -62,6 +62,15 @@ test("only phone-bound, non-private scheduled reports notify, with no QUIET or d
  A.phoneScheduleEnded(turn,"completed","Prepare a short agenda");A.phoneScheduleEnded(turn,"completed","Prepare a short agenda");assert.equal(D.one("SELECT count(*) n FROM phone_chat_outbox").n,1);
  reset();D.run("UPDATE phone_schedule_routes SET driver=? WHERE schedule_id=?","+15555550103",schedule.id);A.phoneScheduleEnded(turn,"completed","Other driver");assert.equal(D.one("SELECT count(*) n FROM phone_chat_outbox").n,0);
 });
+test("managed review findings arrive as conversation without internal titles or run links",()=>{
+ reset();syncPhoneProactive();const scheduleId=D.getSetting("phone_proactive_schedule"),run=D.uid("sr"),turn=D.uid("tu");
+ D.run("INSERT INTO schedule_runs(id,schedule_id,bot_id,thread_id,turn_id,kind,due_at,fired_at,status) VALUES(?,?,?,?,?,'time',1,1,'running')",run,scheduleId,chief.id,phone,turn);
+ const finding="Your meeting moved to tomorrow morning. Want me to prepare a short brief?";
+ A.phoneScheduleEnded(turn,"completed",finding);
+ assert.equal(D.one("SELECT content FROM phone_chat_outbox").content,finding);
+ reset();A.phoneScheduleEnded(turn,"completed","QUIET");assert.equal(D.one("SELECT count(*) n FROM phone_chat_outbox").n,0);
+ A.phoneScheduleEnded(turn,"failed","");assert.match(D.one("SELECT content FROM phone_chat_outbox").content,/Open Pitcrew to review/);
+});
 test("tasks persist updates, can be snoozed and completed and never approve actions",()=>{
  const t=A.manageDriverTask({action:"create",title:"Prepare agenda",due:"2026-12-07T09:00:00Z"});assert.equal(t.status,"active");
  A.manageDriverTask({action:"update",id:t.id,due:"2026-12-08T09:00:00Z",notes:"Review notes first"});
