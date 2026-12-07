@@ -3,6 +3,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { phoneText, phoneTextParts } from "../app/dist/src/runtime/phoneText.js";
 
+test("phone prose removes emphasis and renders headings and lists as readable plain text", () => {
+  assert.equal(phoneText("## **Update**\n- **Ready** and *waiting*\n* __Confirmed__ with _notes_\n> ~~Old~~ ***New***"),
+    "Update\n• Ready and waiting\n• Confirmed with notes\nOld New");
+  assert.equal(phoneText("**A** __B__ *C* _D_ ~~E~~"), "A B C D E");
+});
+
+test("formatting preserves code, literal markers, identifiers and URL punctuation", () => {
+  const code = "`**literal**`\n```js\nconst glob = '**/*.js';\n```";
+  assert.equal(phoneText(code), code);
+  assert.equal(phoneText("file_name_here \\*literal\\* **unfinished 2 * 3"), "file_name_here *literal* **unfinished 2 * 3");
+  assert.equal(phoneText("**[Report](https://example.com/a_b_c?x=1&y=2)**"), "Report: https://example.com/a_b_c?x=1&y=2");
+});
+
 test("phone links expose their actual destination, including balanced parentheses and query strings", () => {
   assert.equal(phoneText("Read [the report](https://example.com/a_(b)?x=1&y=2) and [notes](<https://example.com/notes> \"Notes\")."),
     "Read the report: https://example.com/a_(b)?x=1&y=2 and notes: https://example.com/notes.");

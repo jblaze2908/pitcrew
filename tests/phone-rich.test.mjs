@@ -28,7 +28,7 @@ S.setPhoneChatConfig({provider:"rich",driver,line:"shared",enabled:true});
 const phone=P.receivePhoneEvent("rich",{kind:"message",id:"first",sender:driver,recipient:"shared",text:"Hello",attachment:false}).threadId;
 function reset(){D.run("DELETE FROM phone_chat_outbox");D.run("DELETE FROM phone_approvals");D.run("DELETE FROM phone_notices");D.run("DELETE FROM phone_media_inbox");D.run("DELETE FROM queued");D.setSetting("paused","0");D.setSetting("phone_tapback_approvals","1");A.setPhoneActivity({quietStart:"00:00",quietEnd:"00:00",proactive:true,reactions:true,urgentQuiet:false,readReceipts:false,voice:false});calls.length=0;}
 test("ordinary and native threaded phone replies deliver tappable URLs instead of Markdown",async()=>{
- reset();S.queuePhoneEvent(9900020,phone,"agent",{text:"Open [Report](https://example.com/report)"});await P.flushPhoneChat();
+ reset();S.queuePhoneEvent(9900020,phone,"agent",{text:"Open **[Report](https://example.com/report)**"});await P.flushPhoneChat();
  assert.equal(calls[0].text,"Open Report: https://example.com/report");
  Rich.queuePhoneReply(phone,"first","See [Notes](https://example.com/notes)");await P.flushPhoneChat();
  assert.deepEqual(calls[1],{kind:"reply",target:"first",text:"See Notes: https://example.com/notes"});
