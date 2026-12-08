@@ -33,6 +33,15 @@ test("ordinary and native threaded phone replies deliver tappable URLs instead o
  Rich.queuePhoneReply(phone,"first","See [Notes](https://example.com/notes)");await P.flushPhoneChat();
  assert.deepEqual(calls[1],{kind:"reply",target:"first",text:"See Notes: https://example.com/notes"});
 });
+test("shared screenshots arrive as image attachments with a caption and inferred artifact types",async()=>{
+ reset();mkdirSync(`${root}/shots/${chief.id}`,{recursive:true});writeFileSync(`${root}/shots/${chief.id}/example.jpg`,Buffer.from([255,216,255,217]));
+ assert.equal(Rich.queuePhoneScreenshot(phone,chief.id,"example.jpg","Check this chart"),true);
+ await P.flushPhoneChat();await P.flushPhoneChat();assert.equal(calls[0].kind,"file");assert.equal(calls[0].mimeType,"image/jpeg");assert.equal(calls[1].text,"Check this chart");
+ assert.throws(()=>Rich.queuePhoneScreenshot(phone,chief.id,"../example.jpg","No"),/Invalid shared/);
+ reset();
+ const {botDir}=await import("../app/dist/src/computer.js");mkdirSync(`${botDir(chief.id)}/work`,{recursive:true});writeFileSync(`${botDir(chief.id)}/work/report.pdf`,Buffer.from("example document"));
+ Rich.queuePhoneFile(phone,"report.pdf");await P.flushPhoneChat();assert.equal(calls[0].mimeType,"application/pdf");
+});
 function pit({kind="command",effect="delete",detail={command:"docker image prune"},...rest}={}){const id=D.uid("ps");D.run("INSERT INTO pitstops(id,bot_id,thread_id,title,kind,effect,status,detail,jev,created_at,expires_at) VALUES(?,?,?,? ,?,?,'pending',?,'{}',?,?)",id,chief.id,phone,"Remove unused images",kind,effect,JSON.stringify(detail),D.now(),D.now()+60000);if(Object.keys(rest).length)throw Error("unexpected");const ev=Number(D.run("INSERT INTO events(thread_id,kind,data,ts) VALUES(?,'pitstop',?,?)",phone,JSON.stringify({id}),D.now()).lastInsertRowid);S.queuePhoneEvent(ev,phone,"pitstop",{id});return{id,ev};}
 const reaction=(target,emoji="👍",extra={})=>P.receivePhoneEvent("rich",{kind:"reaction",id:D.uid("tap"),sender:driver,recipient:"shared",target,emoji,...extra});
 async function sent(p){await P.flushPhoneChat();return D.one("SELECT handle FROM phone_chat_outbox WHERE event_id=? ORDER BY part DESC LIMIT 1",p.ev).handle;}

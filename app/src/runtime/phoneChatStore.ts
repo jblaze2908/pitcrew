@@ -138,6 +138,7 @@ export function queuePhoneEvent(eventId: number, threadId: string, kind: string,
       // The exact command is included where available. Secret values and arbitrary detail objects never go to Messages.
       const detail = json<Record<string, any>>(p.detail, {}), command = p.kind === "command" ? String(redact({ command: detail.command || detail.arguments?.command || "" }).command).slice(0, 1800) : "";
       text = `${p.title}${command ? `\nCommand: ${command}` : ""}\n${tapback ? "React to THIS message: 👍 approve once, 👎 deny. " : ""}Review in Pitcrew: ${PUBLIC_URL}/#/t/${threadId}`;
+      if (p.kind === "handoff") text = `${p.title}\nOpen browser: ${PUBLIC_URL}/#/handoff/${p.id}\nWhen you're finished, tap Done in the browser to let me continue.`;
     }
   }
   if (device && ["agent", "error"].includes(kind)) { if (text && !/^\s*QUIET\b/.test(text)) notifyPhone(`device-reply:${eventId}`, text); return; }

@@ -1,5 +1,5 @@
 // Kill switch, resume, and settling what a previous process left in flight.
-import { all, run, now, json, audit, setSetting } from "../db.js";
+import { all, one, run, now, json, audit, setSetting } from "../db.js";
 import { allComputers, allBrains } from "../computer.js";
 import { startShotSweeper } from "../shots.js";
 import { bus } from "./bus.js";
@@ -29,8 +29,13 @@ export function resumeCrew() { setSetting("paused", "0"); audit("driver", "crew.
 /** Returns the turns this restart cut off; the caller resumes them once reapOrphans has restarted the brains. */
 export function bootRuntime() {
   // Pit stops from a previous process can't be answered: their Codex requests died with the computers. A done-check's
-  // decision is applied in decide(), not by a waiting request, and a vault "update it" reminder waits on nothing, so both stay.
-  for (const ps of all<{ id: string }>("SELECT id,thread_id FROM pitstops WHERE status='pending' AND kind NOT IN ('hire','engram','check','vault')")) run("UPDATE pitstops SET status='expired', note='Control plane restarted', decided_at=? WHERE id=?", now(), ps.id);
+  // decision is applied in decide(), not by a waiting request. Vault reminders and browser handoffs also survive;
+  // a completed handoff queues its own continuation when its original tool waiter no longer exists.
+  for (const ps of all<{ id: string }>("SELECT id,thread_id FROM pitstops WHERE status='pending' AND kind NOT IN ('hire','engram','check','vault','handoff')")) run("UPDATE pitstops SET status='expired', note='Control plane restarted', decided_at=? WHERE id=?", now(), ps.id);
+  for (const p of all<{ id: string; expires_at: number }>("SELECT id,expires_at FROM pitstops WHERE kind='handoff' AND status='pending'")) {
+    if (p.expires_at <= now()) void decide(p.id, "expired");
+    else setTimeout(() => decide(p.id, "expired"), p.expires_at - now()).unref();
+  }
   const cut = settleCutTurns();
   settleClaudeCards();
   run("UPDATE threads SET status='idle' WHERE status!='idle'"); // also clears pre-v1.2 'done'/'failed' thread states
@@ -52,6 +57,7 @@ type Cut = { id: string; thread_id: string; trigger: string; started_at: number 
 export function settleCutTurns() {
   const cut = all<Cut>("SELECT id,thread_id,trigger,started_at FROM turns WHERE status IN ('starting','running')");
   for (const t of cut) {
+    if (one("SELECT 1 FROM pitstops WHERE thread_id=? AND kind='handoff' AND status='pending' AND expires_at>?", t.thread_id, now())) continue;
     run("UPDATE turns SET status='interrupted', error='Control plane restarted', ended_at=? WHERE id=?", now(), t.id);
     addEvent(t.thread_id, t.id, "system", { text: "Pitcrew restarted during this run, so it stopped partway.", tone: "bad" });
   }

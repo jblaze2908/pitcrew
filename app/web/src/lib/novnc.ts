@@ -4,6 +4,7 @@ import { useEffect, useState, type RefObject } from "react";
 export interface Rfb extends EventTarget {
   scaleViewport: boolean; resizeSession: boolean; viewOnly: boolean; background: string;
   disconnect(): void;
+  sendKey(keysym: number, code?: string, down?: boolean): void;
 }
 type RfbClass = new (target: HTMLElement, url: string) => Rfb;
 

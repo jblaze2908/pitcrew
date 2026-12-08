@@ -15,12 +15,14 @@ import { homeRoutes } from "./home.js";
 import { vaultRoutes } from "./vault.js";
 import { listRoutes } from "./lists.js";
 import { phoneChatRoutes } from "./phoneChat.js";
+import { phoneHandoffRoutes } from "./phoneHandoff.js";
 
 export const api = new Hono<Env>()
   .use("/api/*", deliver)
   .route("/", sessionRoutes)
   .route("/", systemRoutes)
   .route("/", phoneChatRoutes)
+  .route("/", phoneHandoffRoutes)
   .route("/", crewRoutes)
   .route("/", threadRoutes)
   .route("/", pitstopRoutes)

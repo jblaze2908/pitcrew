@@ -10,6 +10,10 @@ const DIR = (botId: string) => `${ROOT}/shots/${botId}`;
 const KEEP_DAYS = Number(process.env.PITCREW_SHOT_DAYS || 30);
 const KEEP_MAX = Number(process.env.PITCREW_SHOT_MAX || 500); // per crew member
 export const SHOT_NAME = /^[\w-]+\.jpg$/;
+export function readSharedShot(botId: string, file: string) {
+  if (!/^[\w-]+$/.test(botId) || !SHOT_NAME.test(file)) throw new Error("Invalid shared screenshot");
+  return readFileSync(`${DIR(botId)}/${file}`);
+}
 
 // JPEG q80, at most 1600 px wide and 8000 px tall (a full-page shot keeps its top). Runs in the bot's own computer,
 // which already has ImageMagick; one docker exec per share.
