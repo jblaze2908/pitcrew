@@ -734,3 +734,16 @@ button.small.faint:hover,a.small.faint:hover{color:var(--ink)}
 .cv-legend .num{font:500 12px var(--font-data)}
 .cv-legend div.on{color:var(--ink)}
 .cv-spark{display:flex;align-items:center;gap:10px}
+
+/* Phone handoffs keep the remote screen and handback action usable without the dashboard shell. */
+.phone-handoff{max-width:1000px;margin:0 auto;padding:16px;min-height:100dvh;display:flex;flex-direction:column;gap:14px}
+.phone-handoff header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.handoff-intro h1{margin:8px 0}.handoff-intro p{margin:10px 0}
+.handoff-screen{position:relative;min-height:280px;height:55dvh;background:var(--ground-deep);overflow:auto;border:1px solid var(--line);border-radius:12px}
+.handoff-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.handoff-toolbar>span{flex:1;min-width:160px}
+.phone-handoff footer{display:flex;flex-direction:column;gap:10px;background:var(--ground);padding:12px 0;position:sticky;bottom:0}
+.phone-handoff input,.handoff-keyboard{width:100%;font-size:16px!important;min-height:44px}.handoff-keyboard{min-height:60px}
+.phone-handoff footer p{margin:0}.phone-handoff button{min-height:44px}.handoff-message{margin:auto 0;padding:32px 0}
+@media(orientation:landscape) and (max-height:550px){.handoff-screen{height:65dvh;min-height:220px}.phone-handoff footer{position:static}}
+.phone-handoff{height:100dvh;overflow:auto}.phone-handoff>header,.handoff-intro,.handoff-screen,.handoff-toolbar{flex-shrink:0}
+.phone-handoff footer{position:static;flex-shrink:0}.handoff-screen{height:40dvh;min-height:220px}

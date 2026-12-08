@@ -93,6 +93,7 @@ const ENVS = [{ environmentId: "computer", cwd: "/bot/work" }];
 // Why a member can't start a run now, or null. Delegation checks it first, so the Chief gets a reason instead of a wait.
 export function blockedReason(b: Bot) {
   if (getSetting("paused") === "1") return "The crew is stopped (kill switch). Resume the crew in Settings first.";
+  if (getSetting("phone_chat_enabled") === "1" && one("SELECT 1 FROM pitstops WHERE bot_id=? AND kind='handoff' AND status='pending' AND expires_at>? AND json_extract(detail,'$.revision')=?", b.id, now(), getSetting("phone_chat_revision", ""))) return "The driver has a browser handoff waiting. Hand it back or cancel it before starting more work on this computer.";
   if (weekSpend(b.id) >= b.weekly_cap_usd) return `${b.name} has reached this week's cap ($${b.weekly_cap_usd.toFixed(2)}). Raise the cap to continue.`;
   if (!providerReady(b.provider)) return `${b.name} uses ${b.provider === "openai" ? "the ChatGPT plan" : b.provider}, which isn't connected. Add it in Settings → Models.`;
   return null;

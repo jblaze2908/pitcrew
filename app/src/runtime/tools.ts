@@ -2,7 +2,7 @@
 // Chief's delegation and plans. Browser and pixel tools go on to runtimeTool.
 import { isPhoneGroupBot, GROUP_TOOLS } from "./phoneGroups.js";
 import { z } from "zod";
-import { queuePhoneFile, queuePhoneReply } from "./phoneRich.js";
+import { queuePhoneFile, queuePhoneReply, queuePhoneScreenshot } from "./phoneRich.js";
 import { choosePhoneReaction } from "./phoneChatStore.js";
 import { manageDriverTask, notifyPhone, phoneActivityConfig } from "./phoneActivity.js";
 import { one, run, now, uid, audit, driverName } from "../db.js";
@@ -35,6 +35,7 @@ import { startPainting, endPainting } from "./painting.js";
 import { weekSpend } from "./spend.js";
 import { setDoneCriteria } from "./donecheck.js";
 import { conversationWork, updateWork, saveCheckpoint, searchHistory } from "./continuity.js";
+import { requestPhoneHandoff } from "./phoneHandoff.js";
 
 const ist = (t: number | null) => (t ? localStamp(t) : "—");
 
@@ -52,6 +53,11 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
   const b = getBot(c.bot.id)!, a = p.arguments || {};
   if (isPhoneGroupBot(b.id) && !GROUP_TOOLS.has(p.tool)) return say("This tool is unavailable to a shared group assistant.", false);
   switch (p.tool) {
+    case "phone_handoff": {
+      const input = z.object({ reason: z.string().trim().min(1).max(300) }).safeParse(a);
+      if (!input.success) return say("Explain the step the driver needs to complete.", false);
+      try { return say(await requestPhoneHandoff(b.id, threadId, input.data.reason)); } catch (e: any) { return say(e.message, false); }
+    }
     case "conversation_work": {
       if (a.status !== undefined) {
         if (active.get(threadId)?.fork) return say("Background retros cannot change conversation work.", false);
@@ -93,7 +99,8 @@ export async function dynamicTool(c: Brain, threadId: string, p: ToolCall): Prom
       if (!shot) return say("The screenshot was taken but couldn't be saved for the driver.", false);
       addEvent(threadId, active.get(threadId)?.turnId, "shot", { botId: b.id, file: shot.file, caption, bytes: shot.bytes });
       audit("crew", "screenshot.shared", { botId: b.id, threadId, file: shot.file, bytes: shot.bytes, original: shot.original });
-      return say("Shared with the driver in this chat.");
+      const phone = queuePhoneScreenshot(threadId, b.id, shot.file, caption);
+      return say(phone ? "Shared in chat and queued as a screenshot attachment with caption for the driver's phone." : "Shared with the driver in this chat.");
     }
     case "remember": {
       const turnId = active.get(threadId)?.turnId, text = String(a.text || "").trim().slice(0, 500);

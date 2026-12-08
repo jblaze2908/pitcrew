@@ -11,6 +11,7 @@ import { phoneMayApprove } from "./push.js";
 import { decide } from "./pitstops.js";
 import { phoneChatRoute, phoneRelatedThread, queuePhoneText } from "./phoneChatStore.js";
 import { phoneAdapter, type PhoneEvent } from "./phoneAdapters/index.js";
+import { readSharedShot } from "../shots.js";
 
 export const PHONE_FILE_LIMIT = 20 * 1024 * 1024;
 export const pitFingerprint = (p: PitstopRow) => createHash("sha256").update(JSON.stringify([p.id, p.bot_id, p.thread_id, p.turn_id, p.kind, p.effect, p.title, p.detail, p.jev, p.created_at, p.expires_at])).digest("hex");
@@ -44,7 +45,8 @@ export function applyPhoneTapback(event: Extract<PhoneEvent, { kind: "reaction" 
   });
   return true;
 }
-export function queuePhoneFile(threadId: string, path: string, mimeType = "application/octet-stream") {
+const MIME: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", csv: "text/csv", txt: "text/plain", json: "application/json", zip: "application/zip", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+export function queuePhoneFile(threadId: string, path: string, mimeType?: string) {
   const r = phoneChatRoute(), thread = one<{ bot_id: string }>("SELECT bot_id FROM threads WHERE id=? AND archived=0", threadId);
   if (!r.enabled || !thread || !phoneRelatedThread(threadId) || !phoneAdapter(r.provider).sendFile) throw httpErr(400, "File sending is unavailable in this conversation");
   const base = realpathSync(`${botDir(thread.bot_id)}/work`), candidate = resolve(base, path.replace(/^\/bot\/work\//, ""));
@@ -60,12 +62,27 @@ export function queuePhoneFile(threadId: string, path: string, mimeType = "appli
     while (used < buffer.length) { const n = readSync(fd, buffer, used, buffer.length - used, null); if (!n) break; used += n; }
     if (used > PHONE_FILE_LIMIT) throw httpErr(400, "File is too large"); bytes = buffer.subarray(0, used);
   } finally { closeSync(fd); }
-  const name = basename(actual).slice(0, 200), dir = `${DATA}/phone-media`; mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const name = basename(actual).slice(0, 200);
+  return queueFile(threadId, name, mimeType || MIME[name.split(".").pop()!.toLowerCase()] || "application/octet-stream", bytes);
+}
+function queueFile(threadId: string, name: string, mimeType: string, bytes: Buffer) {
+  const r = phoneChatRoute(), dir = `${DATA}/phone-media`; mkdirSync(dir, { recursive: true, mode: 0o700 });
   const snapshot = `${dir}/${uid("file")}`; writeFileSync(snapshot, bytes, { mode: 0o600, flag: "wx" });
   const e = run("INSERT INTO events(thread_id,kind,data,ts) VALUES(?,'system',?,?)", threadId, JSON.stringify({ text: `Queued file for the driver: ${name}` }), now());
   run("INSERT INTO phone_chat_outbox(provider,revision,event_id,part,recipient,line,content,media_path,media_name,media_type,created_at,updated_at) VALUES(?,?,?,0,?,?,?,?,?,?,?,?)",
     r.provider, r.revision, Number(e.lastInsertRowid), r.driver, r.line, `File: ${name}`, snapshot, name, mimeType, now(), now());
   return { queued: true, name, bytes: bytes.length };
+}
+export function queuePhoneScreenshot(threadId: string, botId: string, file: string, caption: string) {
+  const r = phoneChatRoute();
+  if (!r.enabled || !phoneRelatedThread(threadId) || !phoneAdapter(r.provider).sendFile) return false;
+  if (!one("SELECT 1 FROM threads WHERE id=? AND bot_id=?", threadId, botId)) throw httpErr(400, "Screenshot belongs to another member");
+  const bytes = readSharedShot(botId, file);
+  if (bytes.length > PHONE_FILE_LIMIT) throw httpErr(400, "Screenshot is too large for phone delivery");
+  const result = queueFile(threadId, "screenshot.jpg", "image/jpeg", bytes);
+  const event = run("INSERT INTO events(thread_id,kind,data,ts) VALUES(?,'system',?,?)", threadId, JSON.stringify({ text: caption }), now());
+  queuePhoneText(Number(event.lastInsertRowid), caption);
+  return result.queued;
 }
 export function queuePhoneReply(threadId: string, messageId: string, text: string) {
   const r = phoneChatRoute();

@@ -7,7 +7,7 @@ export interface ActiveTurn { turnId: string; codexTurnId: string | null; base: 
   // A retro on a fork (turns.ts startTurn): the fork's Codex thread id and the retro's "Retro · why" line.
   fork?: string; retro?: string }
 export interface TurnEnd { turnId: string; status: string; cost: number }
-export interface Lease { since: number; waiters: ((ok: boolean) => void)[]; ask?: Promise<boolean> | null }
+export interface Lease { since: number; waiters: ((ok: boolean) => void)[]; ask?: Promise<boolean> | null; handoffId?: string }
 // The browser snapshot the agent last saw: text is the diff base, lines are its ref lines for grounding.
 export interface Seen { url: string | null; text: string | null; lines: string[]; title?: string | null }
 
